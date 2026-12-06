@@ -1,0 +1,21 @@
+[package]
+name = "hakobench"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Headless 3D box & low-poly modeler, rigid animation, and UV projection CLI"
+readme = "README.md"
+keywords = ["3d", "low-poly", "glb", "bbmodel", "uv-projection"]
+categories = ["command-line-utilities", "graphics", "rendering"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+miniz_oxide = "0.8"
+zune-jpeg = "0.5"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true

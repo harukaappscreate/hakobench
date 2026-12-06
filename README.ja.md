@@ -1,0 +1,158 @@
+# hakobench
+
+[English](README.md) | 日本語
+
+UI・Electron・GPU を使わず、単体 CLI で完結する **AI エージェント専用のヘッドレス 3D（箱＋ローポリ）モデラー＆剛体アニメ＆マルチビュー UV 投影エンジン**です。
+
+* **入力**：AI 向けの簡潔な宣言 JSON（Box-UV キューブ＋`strand` を含む 8 種のローポリ手続き形状、相対配置 `anchor`、左右対称 `mirror_x`、ボーンアニメ、`expect_visible` チェック）、`.bbmodel`、およびリファレンス画像／動画（`png`/`jpg`/`jpeg`/`mp4`・`match` / `project` サブコマンド）
+* **自動処理**：Box UV シェルフパッキング（2 の冪サイズ・1px 余白・UV 重複ゼロ）＋ PBR マテリアル統合（`metallic` / `roughness` / `emissive`）＋ 接触グラフ検査 ＋ **Zero-Vision 視覚診断**（6 視点 ID バッファによる隠蔽・埋没・色同化・正面必須チェック）＋ **マルチビュー UV 投影ベイク**（UV チャート自動展開＋2D シルエット位置合わせ＋Z バッファ重み付き合成）
+* **出力**：汎用 `.glb`（glTF 2.0・単色 PBR および線形補間 UV テクスチャ対応）・`.bbmodel` 5.0（`cube` / `mesh`＋面別 UV ラウンドトリップ対応）・Zero-GPU 多視点／アニメコマ送り PNG・シルエット＆色差比較シート・展開済み UV アトラス画像・空間＆視覚検査 JSON
+* **完全オフライン・独立実装**：外部通信や他プロジェクトのコードは一切含みません
+
+> **互換表記について**：本ツールが出力・読み込みする `.bbmodel` / `.glb` はフォーマット互換の非公式独立実装であり、`hakobench` は Blockbench プロジェクトとは無関係です。
+
+---
+
+## ビルド・インストール
+
+macOS（Apple Silicon）と Linux で確かめています。Windows は試していません。
+
+### Cargo（Rust）
+
+```sh
+cargo build --release
+```
+
+生成バイナリ：`target/release/hakobench`
+
+### pip（`maturin` 経由で CLI を導入）
+
+ソースから Python 環境の PATH へ `hakobench` コマンドを直接インストールできます（Rust ツールチェーンが必要）：
+
+```sh
+pip install .
+```
+
+wheel を単体ビルドする場合：
+
+```sh
+maturin build --release
+```
+
+---
+
+## 対応形状・診断・UV 投影
+
+* **箱プリミティブ（`cube`）**：`fill` / `dots` / `grid` / `legend` によるピクセル描画・自動 Box UV パッキング・`bevel`（角丸）対応
+* **ローポリ手続き形状 8 種**：`cylinder` / `cone`、`sphere`（楕円体）、`capsule`、`torus`、`lathe`（回転体）、`tube`（曲線チューブ）、および `strand`（三日月／菱形断面の板リボン・毛束形状：`orient_center`・`widths`・`thickness`・`twist`・`subdiv` 対応）＋ `smooth: true | false`・`scale: [sx, sy, sz]`
+* **Zero-Vision 視覚診断（画像トークン不要）**：
+  * `lint` が 6 方向ラスタプローブで `hidden_part`（完全隠蔽＋遮蔽パーツ名）・`mostly_buried`・`low_contrast_adjacent`・`pyxel_color_collision`・`expect_visible`（`front` / `any` 必須可視エラー）を数ミリ秒・テキスト JSON のみで検出
+  * `inspect [--preset pyxel]` が正面アスペクト比・充填率・左右対称スコア・パーツ別可視面と露出率（`front_vis`）を出力
+* **Zero-GPU マルチビュー UV 投影（`project`）**：
+  * 6 軸法線ごとの接続チャートへ自動 UV 展開し、重なりなしの単一アトラス（`512` / `1024` / `2048` px、4px ブリード余白）へ最適化パッキング
+  * 2×2 ターンアラウンドまたは単視点画像と 3D メッシュ間で粗密 2D アフィンシルエット位置合わせ（`--align on`）を実施
+  * Z バッファ付きマルチビュー合成（`--mode auto|front|front-back|4view`）・モフォロジー白フチ除去（`--erode`）・知覚色ガード（`--color-guard` / `--guard-exempt`）・除外パーツの Z バッファ膨張によるにじみ抑制（`--exclude-parts` / `--occluder-pad`）に対応
+  * 線形補間サンプラ付き `.glb`（`TEXCOORD_0`）および面別 UV 保持の `.bbmodel` 5.0 を出力し、再読込ラウンドトリップにも対応
+
+---
+
+## AI エージェントへの渡し方
+
+1. まず仕様を AI へ渡します：
+   ```sh
+   ./target/release/hakobench spec
+   # JSON Schema が必要な場合:
+   ./target/release/hakobench spec --schema
+   ```
+2. AI が生成した JSON をパイプまたはファイルで渡し、`.glb`・`.bbmodel`・確認用 PNG を一発生成します：
+   ```sh
+   cat model.json | ./target/release/hakobench build - \
+     --glb out.glb \
+     --bbmodel out.bbmodel \
+     --render out_4view.png \
+     --strip walk:4:out_walk_strip.png \
+     --preset pyxel \
+     --strict
+   ```
+3. *（任意）* 2×2 正投影 4 面図からローポリ形状へテクスチャを直接 UV 投影ベイクする場合：
+   ```sh
+   ./target/release/hakobench project turnaround_2x2.png examples/clockwork_owl.json \
+     --mode auto \
+     --atlas-size 1024 \
+     --glb clockwork_owl_proj.glb \
+     --bbmodel clockwork_owl_proj.bbmodel \
+     --render clockwork_owl_proj_4view.png
+   ```
+4. AI はまず `inspect` / `lint` の **Zero-Vision JSON フィードバック**（隠蔽パーツ・色同化・宙浮き）で位置や色を自己修正し、仕上げに 4 視点／コマ送り PNG を確認します。
+
+---
+
+## サブコマンド一覧
+
+| コマンド | 用途 |
+|---|---|
+| `hakobench spec [--schema]` | AI 向けの圧縮仕様書（または JSON Schema）を出力 |
+| `hakobench build <in.json\|-> ...` | AI JSON から `.glb` / `.bbmodel` / 多視点 PNG / コマ送り PNG を生成 |
+| `hakobench convert <in.bbmodel> -o <out.glb> [--preset pyxel]` | `.bbmodel` をヘッドレスで `.glb` へ変換 |
+| `hakobench render <in.json\|in.bbmodel> -o <out.png> [--views 4\|6] [--anim name] [--time sec] [--frames N] [--outline auto\|on\|off] [--bones] [--size 512] [--preset pyxel]` | Zero-GPU CPU レンダラで多視点 PNG またはコマ送り PNG を生成 |
+| `hakobench inspect <in.json\|in.bbmodel> [--preset pyxel]` | 寸法・三角形数・ボーン数・アニメ一覧・Zero-Vision 視覚指標を出力 |
+| `hakobench lint <in.json\|in.bbmodel> [--preset pyxel] [--strict]` | 宙浮き・めり込み・隠蔽・色同化・必須パーツ可視・UV 整合・任意プリセット適合を検査 |
+| `hakobench match <media.(png\|jpg\|jpeg\|mp4\|mov\|webm)> [<in.json\|in.bbmodel>] ...` | リファレンス画像／動画のパレット・輪郭抽出、または 4 面図／ターンテーブル動画とのシルエット IoU・色差比較を実行（`--sheet` / `--diff` で比較画像、動画は `ffmpeg` 連携） |
+| `hakobench project <media.(png\|jpg\|jpeg)> <in.json\|in.bbmodel> ...` | 正面・背面・4 面図画像から自動展開 UV アトラスへテクスチャ投影ベイクを実行（`--mode` / `--bake` / `--align` / `--erode` / `--atlas-size` / `--exclude-parts` / `--occluder-pad` / `--color-guard`） |
+
+---
+
+## リファレンス生成プロンプト集（`prompts/`）
+
+* `prompts/turnaround_4view.txt` — 2×2 正投影 4 面図シート用テンプレート（`<SUBJECT>` 差し替え式）
+* `prompts/turntable_mp4.txt` — 360° 正投影ターンテーブル動画用テンプレート（`<SUBJECT>` 差し替え式）
+* `prompts/showcase_subjects.md` — キャラ・メカ・乗り物・クリーチャーのオリジナル `<SUBJECT>` 5 例
+
+---
+
+## サンプルモデル（`examples/`）
+
+* `examples/clockwork_owl.json` — 天球儀フクロウ・オートマタ（胸部アストロラーベ＆ぜんまい回転付き）
+* `examples/teapot_airship.json` — ティーポット錬金飛行船（両舷ローター回転＆木造ゴンドラ付き）
+* `examples/cyber_maiden.json` — Box-UV＋ローポリ複合のサイバー少女キャラ（ドット絵顔・ポニーテール・`walk` アニメ付き）
+* `examples/kitsune_automaton.json` — 折り紙装甲の狐オートマタ（キツネ面・背面吊り下げ提灯・4 本尻尾＋`idle`/`walk` アニメ付き）
+* `examples/santa_claus.json` — ローポリ・サンタ＆プレゼント袋（`walk` アニメ付き）
+* `examples/reindeer_sleigh.json` — 赤鼻のトナカイ＆プレゼント積載ソリ（`trot` アニメ付き）
+* `examples/xmas_tree_lantern.json` — 角丸雪台座＋オーナメント付きツリー＆揺れる六角ランタン（`glow_sway` アニメ付き）
+
+```sh
+./target/release/hakobench build examples/santa_claus.json \
+  --glb santa_claus.glb \
+  --bbmodel santa_claus.bbmodel \
+  --render santa_claus_4view.png \
+  --strip walk:4:santa_claus_walk_strip.png \
+  --preset pyxel \
+  --strict
+```
+
+`santa_claus`・`reindeer_sleigh`・`xmas_tree_lantern` の 3 体は Pyxel 向けで、`--preset pyxel --strict` を通ります。ほかの 4 体は汎用のモデル（三角形 約 2,300〜3,000）なので、`--strict` は通りますが、Pyxel 向けの警告（三角形 1,000 以下のおすすめなど）が出ます。
+
+---
+
+## 向いている用途と限界
+
+### 向いている用途
+* **デフォルメ・ローポリ／箱系アセット**：レトロ 3D キャラ、マスコット、メカ、オートマタ、乗り物、クリーチャー、ジオラマ／ゲーム用プロップなど、ローポリやおもちゃ風の造形そのものが持ち味になるモデル。
+* **UV 投影によるイラスト表現の強化**：正投影 2×2 ターンアラウンド画像と組み合わせることで、表情・衣装模様・グラデーション・質感を編集可能なローポリ＋ボーン構造のままテクスチャとして焼き付けられます。
+* **AI エージェントによる高速ヘッドレス生成**：GPU や GUI なしで、宣言 JSON やリファレンス画像からミリ秒単位で反復し、汎用 `.glb`（glTF 2.0）と `.bbmodel` 5.0 を一括出力できます（`--preset pyxel` は任意オプション）。
+* **静止画メイン＋動画オプション**：`match` / `project` は外部依存ゼロの 2×2 正投影 4 面図（`png`/`jpg`）を主軸としつつ、静止画 4 面図で角度ごとのポーズ崩れが起きやすい場合のシルエット比較用に 360° ターンテーブル動画（`.mp4`/`.mov`/`.webm`・`ffmpeg` 連携）も任意サポートしています。
+* **GUI ツールへの引き継ぎ**：出力される `.bbmodel` はボーン階層・アニメーション・マテリアル・投影 UV アトラスを保持するため、仕上げの微調整や加筆修正を Blockbench 等へそのまま引き継げます。
+
+### 限界（対象外）
+* **ニューラル有機スカルプトではない**：メッシュ造形は引き続き手続きプリミティブ（`cube` / `sphere` / `capsule` / `lathe` / `tube` / `strand` 等）の組み合わせに基づくため、シルエット再現度はベースメッシュ側の作り込みに依存します（複雑な布のしわや写実人体・精密な彫刻形状の自動復元は対象外）。
+* **投影品質は正投影の整合性と位置合わせに依存**：強いパースのかかったイラストや、正面・側面・背面間でポーズや頭身がずれた 4 面図、背面パーツが密着して遮蔽される構成では、境界伸びや回り込みを防ぐために `--mode front-back`・`--exclude-parts`・`--occluder-pad` 等の調整や Blockbench での手直しが必要になります。
+* **投影したあとの lint**：`lint` は隣り合う部品を、元の素材の色で比べます。そのため投影した `.bbmodel` では、貼った絵が問題なくても `low_contrast_adjacent` の警告が出て、`--strict` を通らないことがあります。
+* **細かさの上限**：`seg` は 256、`rings` は 128、`tube_seg` は 128 まで。三角形は 1 部品 20 万、モデル全体（ローポリ部分）で 100 万までです。書き間違いでメモリを使い切らないための上限です。
+* **剛体アニメーションのみ**：アニメーションはボーン階層ごとの剛体変換（回転・移動）であり、頂点ウェイトによる柔らかいスキニング変形には非対応です。
+* **使い分けの目安**：1 枚絵から高精細な写実／ハイポリ・フィギュア造形を直接生成したい場合は、ニューラル Image-to-3D（TRELLIS、Hunyuan3D 等）や汎用スカルプト／キャラ制作ツール（Blender、VRoid 等）との併用・使い分けを推奨します。
+
+---
+
+## ライセンス
+
+MIT License — [LICENSE](LICENSE)（`Copyright (c) 2026 haruka_apps`）

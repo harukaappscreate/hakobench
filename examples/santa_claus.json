@@ -1,0 +1,298 @@
+{
+  "name": "santa_claus",
+  "palette": {
+    "coat": "#c82828",
+    "fur": "#f2f4f8",
+    "skin": "#f2c6ab",
+    "nose": { "color": "#d4186c", "emissive": "#d4186c", "emissive_strength": 0.25 },
+    "belt": "#1c1e24",
+    "black": "#000000",
+    "gold": { "color": "#e9c35b", "metallic": 0.9, "roughness": 0.2 },
+    "green": "#2f8f5b",
+    "sack": "#8c5332",
+    "rope": "#d8a85a"
+  },
+  "groups": [
+    { "name": "root", "pivot": [0, 0, 0] },
+    { "name": "body", "parent": "root", "pivot": [0, 4, 0] },
+    { "name": "head", "parent": "body", "pivot": [0, 12, 0] },
+    { "name": "hat", "parent": "head", "pivot": [0, 15.5, 0] },
+    { "name": "hat_tip", "parent": "hat", "pivot": [1.8, 19.8, 1.0] },
+    { "name": "arm_l", "parent": "body", "pivot": [3.8, 11.0, 0] },
+    { "name": "leg_l", "parent": "root", "pivot": [2.0, 4.0, 0] }
+  ],
+  "parts": [
+    {
+      "name": "leg_l_boot",
+      "group": "leg_l",
+      "shape": "capsule",
+      "pos": [2.0, 0.0, 0.0],
+      "r": 1.35,
+      "h": 4.2,
+      "seg": 6,
+      "rings": 1,
+      "pivot": [2.0, 4.0, 0.0],
+      "color": "belt",
+      "mirror_x": "leg_r"
+    },
+    {
+      "name": "coat",
+      "group": "body",
+      "shape": "lathe",
+      "pos": [0.0, 3.0, 0.0],
+      "profile": [[4.9, 0.0], [5.1, 2.4], [4.2, 5.8], [2.2, 8.9], [0.0, 9.2]],
+      "seg": 8,
+      "smooth": true,
+      "color": "coat"
+    },
+    {
+      "name": "fur_hem",
+      "group": "body",
+      "shape": "torus",
+      "pos": [0.0, 3.2, 0.0],
+      "r_major": 4.85,
+      "r_minor": 0.7,
+      "seg": 8,
+      "tube_seg": 3,
+      "color": "fur"
+    },
+    {
+      "name": "belt",
+      "group": "body",
+      "shape": "cylinder",
+      "pos": [0.0, 5.4, 0.0],
+      "r_bottom": 5.15,
+      "r_top": 4.92,
+      "h": 1.45,
+      "seg": 8,
+      "smooth": true,
+      "color": "belt"
+    },
+    {
+      "name": "buckle_top",
+      "group": "body",
+      "shape": "cube",
+      "from": [-1.25, 6.55, -5.42],
+      "size": [2.5, 0.35, 0.55],
+      "color": "gold"
+    },
+    {
+      "name": "buckle_bot",
+      "group": "body",
+      "shape": "cube",
+      "from": [-1.25, 5.35, -5.42],
+      "size": [2.5, 0.35, 0.55],
+      "color": "gold"
+    },
+    {
+      "name": "buckle_l",
+      "group": "body",
+      "shape": "cube",
+      "from": [0.9, 5.7, -5.42],
+      "size": [0.35, 0.85, 0.55],
+      "color": "gold",
+      "mirror_x": "buckle_r"
+    },
+    {
+      "name": "head_ball",
+      "group": "head",
+      "shape": "sphere",
+      "pos": [0.0, 13.7, 0.0],
+      "size": [5.2, 4.9, 5.0],
+      "seg": 6,
+      "rings": 3,
+      "color": "skin"
+    },
+    {
+      "name": "ear_l",
+      "group": "head",
+      "shape": "sphere",
+      "pos": [2.5, 13.7, 0.0],
+      "size": [0.9, 1.3, 0.85],
+      "seg": 4,
+      "rings": 2,
+      "color": "skin",
+      "mirror_x": "ear_r"
+    },
+    {
+      "name": "eye_l",
+      "group": "head",
+      "shape": "sphere",
+      "pos": [0.95, 14.08, -2.02],
+      "r": 0.34,
+      "seg": 4,
+      "rings": 2,
+      "color": "black",
+      "mirror_x": "eye_r"
+    },
+    {
+      "name": "brow_l",
+      "group": "head",
+      "shape": "sphere",
+      "pos": [1.02, 14.72, -2.02],
+      "size": [1.22, 0.46, 0.55],
+      "seg": 5,
+      "rings": 2,
+      "pivot": [1.02, 14.72, -2.02],
+      "rot": [0, 0, -10],
+      "color": "fur",
+      "mirror_x": "brow_r"
+    },
+    {
+      "name": "nose",
+      "group": "head",
+      "shape": "sphere",
+      "pos": [0.0, 13.42, -2.55],
+      "r": 0.65,
+      "seg": 5,
+      "rings": 2,
+      "color": "nose"
+    },
+    {
+      "name": "mustache_l",
+      "group": "head",
+      "shape": "sphere",
+      "pos": [0.95, 12.75, -2.52],
+      "size": [2.2, 1.0, 1.05],
+      "seg": 5,
+      "rings": 2,
+      "pivot": [0.95, 12.75, -2.52],
+      "rot": [0, 0, -18],
+      "color": "fur",
+      "mirror_x": "mustache_r"
+    },
+    {
+      "name": "beard",
+      "group": "head",
+      "shape": "lathe",
+      "pos": [0.0, 7.2, -1.75],
+      "profile": [[0.0, 0.0], [1.6, 1.3], [2.95, 3.6], [2.45, 5.4], [0.0, 5.6]],
+      "seg": 6,
+      "scale": [1.06, 1.0, 0.50],
+      "pivot": [0.0, 12.6, -1.75],
+      "rot": [16, 0, 0],
+      "smooth": false,
+      "color": "fur"
+    },
+    {
+      "name": "hat_brim",
+      "group": "hat",
+      "shape": "torus",
+      "pos": [0.0, 15.65, 0.0],
+      "r_major": 2.75,
+      "r_minor": 0.68,
+      "seg": 8,
+      "tube_seg": 3,
+      "color": "fur"
+    },
+    {
+      "name": "hat_cone",
+      "group": "hat",
+      "shape": "tube",
+      "points": [[0.0, 15.35, 0.0], [0.0, 18.1, 0.3], [1.3, 20.0, 0.9], [3.2, 20.1, 1.2]],
+      "radii": [2.6, 1.85, 0.9, 0.42],
+      "seg": 6,
+      "caps": true,
+      "smooth": false,
+      "color": "coat"
+    },
+    {
+      "name": "hat_pom",
+      "group": "hat_tip",
+      "shape": "sphere",
+      "pos": [3.4, 19.9, 1.2],
+      "r": 0.95,
+      "seg": 5,
+      "rings": 2,
+      "color": "fur"
+    },
+    {
+      "name": "arm_l_sleeve",
+      "group": "arm_l",
+      "shape": "capsule",
+      "pos": [3.8, 6.2, 0.0],
+      "r": 1.1,
+      "h": 5.0,
+      "seg": 6,
+      "rings": 1,
+      "pivot": [3.8, 11.0, 0.0],
+      "rot": [0, 0, 22],
+      "color": "coat",
+      "mirror_x": "arm_r"
+    },
+    {
+      "name": "cuff_l",
+      "group": "arm_l",
+      "shape": "torus",
+      "pos": [3.8, 6.9, 0.0],
+      "r_major": 1.05,
+      "r_minor": 0.42,
+      "seg": 6,
+      "tube_seg": 3,
+      "pivot": [3.8, 11.0, 0.0],
+      "rot": [0, 0, 22],
+      "color": "fur",
+      "mirror_x": "cuff_r"
+    },
+    {
+      "name": "mitten_l",
+      "group": "arm_l",
+      "shape": "sphere",
+      "pos": [3.8, 5.7, 0.0],
+      "r": 1.05,
+      "seg": 4,
+      "rings": 2,
+      "pivot": [3.8, 11.0, 0.0],
+      "rot": [0, 0, 22],
+      "color": "green",
+      "mirror_x": "mitten_r"
+    },
+    {
+      "name": "sack",
+      "group": "root",
+      "shape": "lathe",
+      "pos": [-8.2, 0.0, 0.0],
+      "profile": [[0.0, 0.0], [3.3, 0.9], [2.9, 3.8], [1.2, 5.4], [0.0, 6.2]],
+      "seg": 6,
+      "smooth": true,
+      "color": "sack"
+    },
+    {
+      "name": "sack_rope",
+      "group": "root",
+      "shape": "torus",
+      "pos": [-8.2, 5.2, 0.0],
+      "r_major": 1.28,
+      "r_minor": 0.24,
+      "seg": 6,
+      "tube_seg": 3,
+      "color": "rope"
+    }
+  ],
+  "animations": [
+    {
+      "name": "walk",
+      "length": 1.0,
+      "loop": "loop",
+      "interp": "catmullrom",
+      "tracks": {
+        "body": { "pos": [[0.0, [0, 0, 0]], [0.25, [0, 0.4, 0]], [0.5, [0, 0, 0]], [0.75, [0, 0.4, 0]], [1.0, [0, 0, 0]]] },
+        "leg_l": { "rot": [[0.0, [24, 0, 0]], [0.5, [-24, 0, 0]], [1.0, [24, 0, 0]]] },
+        "leg_r": { "rot": [[0.0, [-24, 0, 0]], [0.5, [24, 0, 0]], [1.0, [-24, 0, 0]]] },
+        "arm_l": { "rot": [[0.0, [-20, 0, 0]], [0.5, [20, 0, 0]], [1.0, [-20, 0, 0]]] },
+        "arm_r": { "rot": [[0.0, [20, 0, 0]], [0.5, [-20, 0, 0]], [1.0, [20, 0, 0]]] },
+        "hat": { "rot": [[0.0, [0, 0, -5]], [0.5, [0, 0, 5]], [1.0, [0, 0, -5]]] },
+        "hat_tip": { "rot": [[0.0, [6, 0, -6]], [0.5, [-6, 0, 6]], [1.0, [6, 0, -6]]] }
+      }
+    }
+  ],
+  "expect_visible": {
+    "front": [
+      "brow_l", "brow_r", "eye_l", "eye_r", "nose",
+      "mustache_l", "mustache_r", "beard",
+      "hat_brim", "hat_cone", "hat_pom",
+      "belt", "buckle_top", "buckle_bot", "buckle_l", "buckle_r",
+      "sack", "sack_rope"
+    ]
+  }
+}

@@ -1,0 +1,4 @@
+Clean 2x2 orthographic 4-view character/asset turnaround sheet of <SUBJECT>, arranged in four equal quadrants: top-left FRONT view, top-right BACK view, bottom-left LEFT SIDE view, bottom-right RIGHT SIDE view.
+Stylized low-poly 3D game asset aesthetic with crisp faceted geometry, chunky readable silhouettes, distinct rigid articulated limbs and mechanical joints, clean color blocking with distinct matte, brushed metallic, and subtle glowing emissive accents.
+True orthographic projection with consistent scale and aligned top-to-bottom heights across all four views. Centered in each quadrant in a neutral symmetrical rest pose with generous empty margin.
+Soft even studio lighting, no dramatic cast shadows, no ground plane or ground shadow, no lens distortion, no text labels, no borders, no grid lines, solid flat light-gray background (#E6E6E6).

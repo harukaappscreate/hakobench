@@ -1,0 +1,1468 @@
+//! Unified AI declarative JSON parser supporting Box-UV cubes and 8 procedural low-poly primitives.
+
+use std::collections::{HashMap, HashSet};
+
+use serde::Deserialize;
+use serde_json::Value;
+
+use crate::codec::quantize_rgb_pyxel;
+use crate::geom::{
+    finalize_mesh, gen_bevel_box, gen_capsule, gen_cylinder, gen_lathe, gen_sphere, gen_strand,
+    gen_torus, gen_tube, mirror_mesh_x, RawMesh, StrandCross,
+};
+use crate::model::{
+    AnimChannel, AnimInterp, AnimLoop, AnimTrack, Animation, Cube, ExpectVisible, Face, FaceDir,
+    Group, Keyframe, MaterialSpec, MeshPart, Model,
+};
+use crate::uv_pack::{pack_and_render_atlas, FacePaint};
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(default)]
+struct AiModelInput {
+    name: String,
+    palette: HashMap<String, Value>,
+    groups: Vec<AiGroup>,
+    cubes: Vec<AiPart>,
+    parts: Vec<AiPart>,
+    animations: Vec<AiAnimation>,
+    expect_visible: Option<Value>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(default)]
+struct AiGroup {
+    name: String,
+    parent: Option<String>,
+    pivot: [f64; 3],
+    rot: [f64; 3],
+}
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(default)]
+struct AiPart {
+    name: String,
+    shape: Option<String>,
+    group: Option<String>,
+    pos: Option<[f64; 3]>,
+    from: Option<[f64; 3]>,
+    to: Option<[f64; 3]>,
+    size: Option<[f64; 3]>,
+    anchor: Option<AiAnchor>,
+    pivot: Option<[f64; 3]>,
+    rot: [f64; 3],
+    scale: Option<[f64; 3]>,
+    inflate: f64,
+    color: Option<String>,
+    material: Option<String>,
+    smooth: Option<bool>,
+    faces: HashMap<String, Value>,
+    mirror_x: Option<String>,
+    // Procedural shape parameters
+    bevel: f64,
+    bevel_seg: Option<u32>,
+    r: Option<f64>,
+    r_bottom: Option<f64>,
+    r_top: Option<f64>,
+    r_major: Option<f64>,
+    r_minor: Option<f64>,
+    h: Option<f64>,
+    seg: Option<u32>,
+    rings: Option<u32>,
+    tube_seg: Option<u32>,
+    profile: Option<Vec<[f64; 2]>>,
+    points: Option<Vec<[f64; 3]>>,
+    radii: Option<Vec<f64>>,
+    caps: Option<bool>,
+    // Strand primitive parameters
+    w: Option<f64>,
+    t: Option<f64>,
+    widths: Option<Vec<f64>>,
+    thickness: Option<Vec<f64>>,
+    twist: Option<Vec<f64>>,
+    orient_center: Option<[f64; 3]>,
+    cross: Option<String>,
+    subdiv: Option<u32>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(default)]
+struct AiAnchor {
+    above: Option<String>,
+    below: Option<String>,
+    front: Option<String>,
+    north: Option<String>,
+    back: Option<String>,
+    south: Option<String>,
+    left: Option<String>,
+    east: Option<String>,
+    right: Option<String>,
+    west: Option<String>,
+    gap: f64,
+    offset: [f64; 3],
+}
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(default)]
+struct AiAnimation {
+    name: String,
+    length: f64,
+    #[serde(rename = "loop")]
+    loop_mode: Option<String>,
+    snapping: Option<f64>,
+    interp: Option<String>,
+    tracks: HashMap<String, AiTrack>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(default)]
+struct AiTrack {
+    pos: Option<Vec<(f64, [f64; 3])>>,
+    rot: Option<Vec<(f64, [f64; 3])>>,
+    scale: Option<Vec<(f64, [f64; 3])>>,
+    interp: Option<String>,
+}
+
+struct PendingCube {
+    name: String,
+    group_name: Option<String>,
+    from: [f64; 3],
+    to: [f64; 3],
+    origin: [f64; 3],
+    rot: [f64; 3],
+    inflate: f64,
+    face_paints: [Option<FacePaint>; 6],
+    palette_key: Option<String>,
+}
+
+struct PendingMesh {
+    name: String,
+    group_name: Option<String>,
+    origin: [f64; 3],
+    rot: [f64; 3],
+    material: usize,
+    smooth: bool,
+    positions: Vec<[f32; 3]>,
+    normals: Vec<[f32; 3]>,
+    indices: Vec<u32>,
+}
+
+/// Parses an AI declarative JSON string into a `Model` (cubes + procedural meshes + atlas).
+pub fn parse_ai_json(json_str: &str, preset_pyxel: bool) -> Result<Model, String> {
+    let raw: AiModelInput =
+        serde_json::from_str(json_str).map_err(|e| format!("invalid input JSON: {e}"))?;
+
+    // 1. Parse palette entries (hex string or PBR object).
+    let mut palette_mats: HashMap<String, MaterialSpec> = HashMap::new();
+    for (k, v) in &raw.palette {
+        palette_mats.insert(k.clone(), parse_palette_entry(k, v, preset_pyxel)?);
+    }
+
+    // 2. Validate & topologically sort explicit groups.
+    let mut raw_groups: Vec<AiGroup> = Vec::with_capacity(raw.groups.len());
+    let mut raw_group_idx: HashMap<String, usize> = HashMap::new();
+    for g in raw.groups {
+        if g.name.is_empty() {
+            return Err("group name cannot be empty".to_string());
+        }
+        if raw_group_idx.contains_key(&g.name) {
+            return Err(format!("duplicate group name '{}'", g.name));
+        }
+        raw_group_idx.insert(g.name.clone(), raw_groups.len());
+        raw_groups.push(g);
+    }
+
+    for g in &raw_groups {
+        if let Some(ref p) = g.parent {
+            if !raw_group_idx.contains_key(p) {
+                return Err(format!(
+                    "group '{}' references unknown parent '{}' (define it in 'groups')",
+                    g.name, p
+                ));
+            }
+        }
+    }
+
+    let topo_order = topo_sort_groups(&raw_groups, &raw_group_idx)?;
+    let mut groups: Vec<Group> = Vec::with_capacity(topo_order.len());
+    let mut group_name_to_idx: HashMap<String, usize> = HashMap::new();
+    let mut group_mirror_map: HashMap<String, String> = HashMap::new();
+    for ri in topo_order {
+        let rg = &raw_groups[ri];
+        let parent_idx = rg.parent.as_ref().map(|p| group_name_to_idx[p]);
+        let idx = groups.len();
+        groups.push(Group {
+            name: rg.name.clone(),
+            parent: parent_idx,
+            origin: rg.pivot,
+            rotation: rg.rot,
+        });
+        group_name_to_idx.insert(rg.name.clone(), idx);
+    }
+
+    // 3. Process `cubes` followed by `parts`.
+    let all_parts: Vec<&AiPart> = raw.cubes.iter().chain(raw.parts.iter()).collect();
+    let mut resolved_bounds: HashMap<String, ([f64; 3], [f64; 3])> = HashMap::new();
+    let mut total_procedural_tris: usize = 0;
+    let mut pending_cubes: Vec<PendingCube> = Vec::new();
+    let mut pending_meshes: Vec<PendingMesh> = Vec::new();
+    let mut materials: Vec<MaterialSpec> = Vec::new();
+    let mut mat_cache: HashMap<String, usize> = HashMap::new();
+
+    for rc in all_parts {
+        if rc.name.is_empty() {
+            return Err("part name cannot be empty".to_string());
+        }
+        if let Some(ref gname) = rc.group {
+            if !group_name_to_idx.contains_key(gname) {
+                return Err(format!(
+                    "part '{}' references unknown group '{}' (hint: add '{}' to 'groups')",
+                    rc.name, gname, gname
+                ));
+            }
+        }
+
+        let shape = rc.shape.as_deref().unwrap_or("cube");
+        let color_ref = rc.material.as_deref().or(rc.color.as_deref());
+
+        if shape == "cube" && rc.bevel <= 1e-5 {
+            let (from, to) = resolve_cube_bounds(rc, &resolved_bounds)?;
+            resolved_bounds.insert(rc.name.clone(), (from, to));
+
+            let origin = rc.pivot.unwrap_or([
+                (from[0] + to[0]) * 0.5,
+                (from[1] + to[1]) * 0.5,
+                (from[2] + to[2]) * 0.5,
+            ]);
+            let default_color = match color_ref {
+                Some(c) => resolve_material_spec(c, &palette_mats, preset_pyxel)?.color,
+                None => [204, 204, 204, 255],
+            };
+            let face_paints =
+                resolve_cube_faces(rc, from, to, default_color, &palette_mats, preset_pyxel)?;
+            let cube_palette_key = color_ref
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty());
+
+            pending_cubes.push(PendingCube {
+                name: rc.name.clone(),
+                group_name: rc.group.clone(),
+                from,
+                to,
+                origin,
+                rot: rc.rot,
+                inflate: rc.inflate,
+                face_paints,
+                palette_key: cube_palette_key.clone(),
+            });
+
+            if let Some(ref mirror_name) = rc.mirror_x {
+                let mirror_group_name = resolve_mirror_group(
+                    rc.group.as_deref(),
+                    mirror_name,
+                    &mut groups,
+                    &mut group_name_to_idx,
+                    &mut group_mirror_map,
+                );
+                let m_from = [-to[0], from[1], from[2]];
+                let m_to = [-from[0], to[1], to[2]];
+                let m_origin = [-origin[0], origin[1], origin[2]];
+                let m_rot = [rc.rot[0], -rc.rot[1], -rc.rot[2]];
+                let m_paints = mirror_face_paints_x(&pending_cubes.last().unwrap().face_paints);
+                let m_cube_name = if rc.group.as_deref() == mirror_group_name.as_deref() {
+                    mirror_name.clone()
+                } else {
+                    format!("{mirror_name}_box")
+                };
+                resolved_bounds.insert(m_cube_name.clone(), (m_from, m_to));
+
+                pending_cubes.push(PendingCube {
+                    name: m_cube_name,
+                    group_name: mirror_group_name,
+                    from: m_from,
+                    to: m_to,
+                    origin: m_origin,
+                    rot: m_rot,
+                    inflate: rc.inflate,
+                    face_paints: m_paints,
+                    palette_key: cube_palette_key,
+                });
+            }
+        } else {
+            // Procedural low-poly shape (cylinder, cone, sphere, capsule, torus, lathe, tube, bevel cube)
+            let mut raw_mesh = build_procedural_raw(shape, rc, &resolved_bounds)?;
+            if raw_mesh.tris.len() > MAX_PART_TRIANGLES {
+                return Err(format!(
+                    "part '{}' has {} triangles (max {MAX_PART_TRIANGLES}); lower 'seg'/'rings' or split the part",
+                    rc.name,
+                    raw_mesh.tris.len()
+                ));
+            }
+            total_procedural_tris += raw_mesh.tris.len();
+            if total_procedural_tris > MAX_MODEL_TRIANGLES {
+                return Err(format!(
+                    "model exceeds {MAX_MODEL_TRIANGLES} low-poly triangles at part '{}'; lower 'seg'/'rings' or remove parts",
+                    rc.name
+                ));
+            }
+            if let Some(sc) = rc.scale {
+                if sc[0] <= 0.0 || sc[1] <= 0.0 || sc[2] <= 0.0 {
+                    return Err(format!(
+                        "part '{}' scale factors must be positive, got {sc:?}",
+                        rc.name
+                    ));
+                }
+                raw_mesh.scale_centered(sc);
+            }
+            let (mut bmin, mut bmax) = raw_mesh.bounds();
+
+            if let Some(ref anc) = rc.anchor {
+                let size = [bmax[0] - bmin[0], bmax[1] - bmin[1], bmax[2] - bmin[2]];
+                let (target_min, _) = compute_anchored_bounds(&rc.name, anc, size, &resolved_bounds)?;
+                let delta = [
+                    target_min[0] - bmin[0],
+                    target_min[1] - bmin[1],
+                    target_min[2] - bmin[2],
+                ];
+                raw_mesh.translate(delta);
+                let (nbmin, nbmax) = raw_mesh.bounds();
+                bmin = nbmin;
+                bmax = nbmax;
+            }
+
+            resolved_bounds.insert(rc.name.clone(), (bmin, bmax));
+            let origin = rc.pivot.unwrap_or([
+                (bmin[0] + bmax[0]) * 0.5,
+                (bmin[1] + bmax[1]) * 0.5,
+                (bmin[2] + bmax[2]) * 0.5,
+            ]);
+            let smooth = rc.smooth.unwrap_or_else(|| default_smooth_for_shape(shape));
+            let mat_idx = get_or_insert_material(
+                color_ref.unwrap_or("#cccccc"),
+                &palette_mats,
+                preset_pyxel,
+                &mut materials,
+                &mut mat_cache,
+            )?;
+            let (positions, normals, indices) = finalize_mesh(&raw_mesh, origin, smooth);
+
+            pending_meshes.push(PendingMesh {
+                name: rc.name.clone(),
+                group_name: rc.group.clone(),
+                origin,
+                rot: rc.rot,
+                material: mat_idx,
+                smooth,
+                positions,
+                normals,
+                indices,
+            });
+
+            if let Some(ref mirror_name) = rc.mirror_x {
+                let mirror_group_name = resolve_mirror_group(
+                    rc.group.as_deref(),
+                    mirror_name,
+                    &mut groups,
+                    &mut group_name_to_idx,
+                    &mut group_mirror_map,
+                );
+                let m_origin = [-origin[0], origin[1], origin[2]];
+                let m_rot = [rc.rot[0], -rc.rot[1], -rc.rot[2]];
+                let last_m = pending_meshes.last().unwrap();
+                let (m_pos, m_nrm, m_idx) =
+                    mirror_mesh_x(&last_m.positions, &last_m.normals, &last_m.indices);
+                let m_bmin = [-bmax[0], bmin[1], bmin[2]];
+                let m_bmax = [-bmin[0], bmax[1], bmax[2]];
+                let m_name = if rc.group.as_deref() == mirror_group_name.as_deref() {
+                    mirror_name.clone()
+                } else {
+                    format!("{mirror_name}_mesh")
+                };
+                resolved_bounds.insert(m_name.clone(), (m_bmin, m_bmax));
+
+                pending_meshes.push(PendingMesh {
+                    name: m_name,
+                    group_name: mirror_group_name,
+                    origin: m_origin,
+                    rot: m_rot,
+                    material: mat_idx,
+                    smooth,
+                    positions: m_pos,
+                    normals: m_nrm,
+                    indices: m_idx,
+                });
+            }
+        }
+    }
+
+    // 4. Auto Box UV packing for textured cubes (if any cubes exist).
+    let mut textures = Vec::new();
+    let mut cubes: Vec<Cube> = Vec::with_capacity(pending_cubes.len());
+    let mut resolution = [16u32, 16u32];
+
+    if !pending_cubes.is_empty() {
+        let mut flat_paints: Vec<FacePaint> = Vec::new();
+        let mut paint_map: Vec<[Option<usize>; 6]> = Vec::with_capacity(pending_cubes.len());
+        for pc in &pending_cubes {
+            let mut indices = [None; 6];
+            for fi in 0..6 {
+                if let Some(ref fp) = pc.face_paints[fi] {
+                    indices[fi] = Some(flat_paints.len());
+                    flat_paints.push(fp.clone());
+                }
+            }
+            paint_map.push(indices);
+        }
+
+        let (atlas_tex, packed_rects) = pack_and_render_atlas(&flat_paints, preset_pyxel)?;
+        resolution = [atlas_tex.width, atlas_tex.height];
+        textures.push(atlas_tex);
+
+        for (ci, pc) in pending_cubes.into_iter().enumerate() {
+            let mut faces: [Option<Face>; 6] = [None; 6];
+            for fi in 0..6 {
+                if let Some(pidx) = paint_map[ci][fi] {
+                    let r = packed_rects[pidx];
+                    faces[fi] = Some(Face {
+                        uv: [
+                            r.x as f64,
+                            r.y as f64,
+                            (r.x + r.w) as f64,
+                            (r.y + r.h) as f64,
+                        ],
+                        texture: 0,
+                        rotation: 0,
+                    });
+                }
+            }
+            let parent_group = pc.group_name.as_ref().map(|g| group_name_to_idx[g]);
+            cubes.push(Cube {
+                name: pc.name,
+                parent_group,
+                from: pc.from,
+                to: pc.to,
+                origin: pc.origin,
+                rotation: pc.rot,
+                inflate: pc.inflate,
+                faces,
+                palette_key: pc.palette_key,
+            });
+        }
+    }
+
+    let meshes: Vec<MeshPart> = pending_meshes
+        .into_iter()
+        .map(|pm| MeshPart {
+            name: pm.name,
+            parent_group: pm.group_name.as_ref().map(|g| group_name_to_idx[g]),
+            origin: pm.origin,
+            rotation: pm.rot,
+            material: pm.material,
+            smooth: pm.smooth,
+            positions: pm.positions,
+            normals: pm.normals,
+            indices: pm.indices,
+            uvs: None,
+            texture: None,
+        })
+        .collect();
+
+    // 5. Resolve animations.
+    let mut animations: Vec<Animation> = Vec::with_capacity(raw.animations.len());
+    for ra in &raw.animations {
+        let loop_mode = match ra.loop_mode.as_deref() {
+            Some("loop") => AnimLoop::Loop,
+            Some("hold") => AnimLoop::Hold,
+            _ => AnimLoop::Once,
+        };
+        let snapping = ra
+            .snapping
+            .filter(|s| s.is_finite() && *s >= 1.0)
+            .unwrap_or(24.0);
+        let default_interp = parse_interp(ra.interp.as_deref());
+
+        let mut tracks: Vec<AnimTrack> = Vec::new();
+        let mut track_names: Vec<&String> = ra.tracks.keys().collect();
+        track_names.sort();
+
+        for gname in track_names {
+            let &g_idx = group_name_to_idx.get(gname).ok_or_else(|| {
+                let mut avail: Vec<&str> = group_name_to_idx.keys().map(|s| s.as_str()).collect();
+                avail.sort();
+                format!(
+                    "animation '{}' references unknown group '{}' (available: {})",
+                    ra.name,
+                    gname,
+                    avail.join(", ")
+                )
+            })?;
+            let tr = &ra.tracks[gname];
+            let interp = tr
+                .interp
+                .as_deref()
+                .map(|s| parse_interp(Some(s)))
+                .unwrap_or(default_interp);
+
+            if let Some(ref pts) = tr.pos {
+                tracks.push(build_track(g_idx, AnimChannel::Position, pts, interp));
+            }
+            if let Some(ref pts) = tr.rot {
+                tracks.push(build_track(g_idx, AnimChannel::Rotation, pts, interp));
+            }
+            if let Some(ref pts) = tr.scale {
+                tracks.push(build_track(g_idx, AnimChannel::Scale, pts, interp));
+            }
+        }
+
+        animations.push(Animation {
+            name: if ra.name.is_empty() {
+                "anim".to_string()
+            } else {
+                ra.name.clone()
+            },
+            loop_mode,
+            length: ra.length.max(0.0),
+            snapping,
+            tracks,
+        });
+    }
+
+    let expect_visible = parse_expect_visible(raw.expect_visible.as_ref())?;
+
+    Ok(Model {
+        name: if raw.name.is_empty() {
+            "model".to_string()
+        } else {
+            raw.name
+        },
+        resolution,
+        groups,
+        cubes,
+        meshes,
+        materials,
+        textures,
+        animations,
+        expect_visible,
+    })
+}
+
+fn parse_expect_visible(val: Option<&Value>) -> Result<ExpectVisible, String> {
+    let Some(v) = val else {
+        return Ok(ExpectVisible::default());
+    };
+    let mut out = ExpectVisible::default();
+    match v {
+        Value::Array(arr) => {
+            out.front = parse_string_array(arr, "expect_visible")?;
+        }
+        Value::Object(map) => {
+            for (k, fv) in map {
+                match k.as_str() {
+                    "front" => {
+                        let arr = fv
+                            .as_array()
+                            .ok_or_else(|| "'expect_visible.front' must be an array".to_string())?;
+                        out.front = parse_string_array(arr, "expect_visible.front")?;
+                    }
+                    "any" => {
+                        let arr = fv
+                            .as_array()
+                            .ok_or_else(|| "'expect_visible.any' must be an array".to_string())?;
+                        out.any = parse_string_array(arr, "expect_visible.any")?;
+                    }
+                    other => {
+                        return Err(format!(
+                            "unknown key '{other}' in 'expect_visible' (expected 'front' or 'any')"
+                        ));
+                    }
+                }
+            }
+        }
+        _ => {
+            return Err(
+                "'expect_visible' must be an array or { \"front\": [...], \"any\": [...] }"
+                    .to_string(),
+            );
+        }
+    }
+    Ok(out)
+}
+
+fn parse_string_array(arr: &[Value], field: &str) -> Result<Vec<String>, String> {
+    let mut out = Vec::with_capacity(arr.len());
+    for (idx, item) in arr.iter().enumerate() {
+        let s = item
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| format!("'{field}[{idx}]' must be a non-empty string"))?;
+        out.push(s.to_string());
+    }
+    Ok(out)
+}
+
+fn default_smooth_for_shape(shape: &str) -> bool {
+    matches!(shape, "sphere" | "capsule" | "torus" | "tube" | "strand" | "cube")
+}
+
+/// Upper limits for resolution fields. A typo such as `"seg": 200000` would otherwise
+/// try to allocate gigabytes of memory before any error could be reported.
+const MAX_SEG: u32 = 256;
+const MAX_RINGS: u32 = 128;
+const MAX_TUBE_SEG: u32 = 128;
+const MAX_PART_TRIANGLES: usize = 200_000;
+const MAX_MODEL_TRIANGLES: usize = 1_000_000;
+
+fn check_resolution(rc: &AiPart) -> Result<(), String> {
+    for (field, value, max) in [
+        ("seg", rc.seg, MAX_SEG),
+        ("rings", rc.rings, MAX_RINGS),
+        ("tube_seg", rc.tube_seg, MAX_TUBE_SEG),
+    ] {
+        if let Some(v) = value {
+            if v > max {
+                return Err(format!("part '{}' {field} = {v} is too large (max {max})", rc.name));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn build_procedural_raw(
+    shape: &str,
+    rc: &AiPart,
+    resolved: &HashMap<String, ([f64; 3], [f64; 3])>,
+) -> Result<RawMesh, String> {
+    check_resolution(rc)?;
+    match shape {
+        "cube" => {
+            let (from, to) = resolve_cube_bounds(rc, resolved)?;
+            Ok(gen_bevel_box(from, to, rc.bevel, rc.bevel_seg.unwrap_or(2)))
+        }
+        "cylinder" | "cone" => {
+            let h = rc
+                .h
+                .or_else(|| rc.size.map(|s| s[1]))
+                .ok_or_else(|| format!("part '{}' ({shape}) requires 'h' or 'size'", rc.name))?;
+            let rb = rc
+                .r_bottom
+                .or(rc.r)
+                .or_else(|| rc.size.map(|s| s[0] * 0.5))
+                .ok_or_else(|| format!("part '{}' ({shape}) requires 'r' or 'r_bottom'", rc.name))?;
+            let rt = if shape == "cone" {
+                rc.r_top.unwrap_or(0.0)
+            } else {
+                rc.r_top.unwrap_or(rb)
+            };
+            let pos = rc.pos.unwrap_or([0.0, 0.0, 0.0]);
+            let seg = rc.seg.unwrap_or(if shape == "cone" { 10 } else { 12 });
+            Ok(gen_cylinder(pos, rb, rt, h, seg))
+        }
+        "sphere" => {
+            let radii = if let Some(sz) = rc.size {
+                [sz[0] * 0.5, sz[1] * 0.5, sz[2] * 0.5]
+            } else if let Some(r) = rc.r {
+                [r, r, r]
+            } else {
+                return Err(format!("part '{}' (sphere) requires 'r' or 'size'", rc.name));
+            };
+            let pos = rc.pos.unwrap_or([0.0, 0.0, 0.0]);
+            Ok(gen_sphere(
+                pos,
+                radii,
+                rc.seg.unwrap_or(12),
+                rc.rings.unwrap_or(8),
+            ))
+        }
+        "capsule" => {
+            let r = rc
+                .r
+                .or_else(|| rc.size.map(|s| s[0] * 0.5))
+                .ok_or_else(|| format!("part '{}' (capsule) requires 'r' or 'size'", rc.name))?;
+            let h = rc
+                .h
+                .or_else(|| rc.size.map(|s| s[1]))
+                .ok_or_else(|| format!("part '{}' (capsule) requires 'h' or 'size'", rc.name))?;
+            let pos = rc.pos.unwrap_or([0.0, 0.0, 0.0]);
+            Ok(gen_capsule(
+                pos,
+                r,
+                h,
+                rc.seg.unwrap_or(12),
+                rc.rings.unwrap_or(5),
+            ))
+        }
+        "torus" => {
+            let rm = rc
+                .r_major
+                .ok_or_else(|| format!("part '{}' (torus) requires 'r_major'", rc.name))?;
+            let rn = rc
+                .r_minor
+                .ok_or_else(|| format!("part '{}' (torus) requires 'r_minor'", rc.name))?;
+            let pos = rc.pos.unwrap_or([0.0, 0.0, 0.0]);
+            Ok(gen_torus(
+                pos,
+                rm,
+                rn,
+                rc.seg.unwrap_or(16),
+                rc.tube_seg.unwrap_or(8),
+            ))
+        }
+        "lathe" => {
+            let profile = rc
+                .profile
+                .as_deref()
+                .ok_or_else(|| format!("part '{}' (lathe) requires 'profile'", rc.name))?;
+            let pos = rc.pos.unwrap_or([0.0, 0.0, 0.0]);
+            Ok(gen_lathe(pos, profile, rc.seg.unwrap_or(12)))
+        }
+        "tube" => {
+            let points = rc
+                .points
+                .as_deref()
+                .ok_or_else(|| format!("part '{}' (tube) requires 'points'", rc.name))?;
+            let radii: Vec<f64> = if let Some(ref rs) = rc.radii {
+                rs.clone()
+            } else if let Some(r) = rc.r {
+                vec![r; points.len()]
+            } else {
+                return Err(format!("part '{}' (tube) requires 'r' or 'radii'", rc.name));
+            };
+            let mut raw = gen_tube(points, &radii, rc.seg.unwrap_or(8), rc.caps.unwrap_or(true));
+            if let Some(pos) = rc.pos {
+                raw.translate(pos);
+            }
+            Ok(raw)
+        }
+        "strand" => {
+            let points = rc
+                .points
+                .as_deref()
+                .ok_or_else(|| format!("part '{}' (strand) requires 'points'", rc.name))?;
+            if points.len() < 2 {
+                return Err(format!("part '{}' (strand) requires at least 2 points", rc.name));
+            }
+            let widths: Vec<f64> = if let Some(ref ws) = rc.widths {
+                ws.clone()
+            } else if let Some(w) = rc.w {
+                vec![w; points.len()]
+            } else if let Some(ref rs) = rc.radii {
+                rs.iter().map(|r| r * 2.0).collect()
+            } else {
+                return Err(format!("part '{}' (strand) requires 'widths' or 'w'", rc.name));
+            };
+            let thickness: Vec<f64> = if let Some(ref ts) = rc.thickness {
+                ts.clone()
+            } else if let Some(t) = rc.t {
+                vec![t; points.len()]
+            } else {
+                widths.iter().map(|w| w * 0.42).collect()
+            };
+            let twists = rc.twist.as_deref().unwrap_or(&[]);
+            let cross = match rc.cross.as_deref() {
+                None | Some("crescent") => StrandCross::Crescent,
+                Some("diamond") => StrandCross::Diamond,
+                Some(other) => {
+                    return Err(format!(
+                        "part '{}' has unknown cross '{other}' (expected crescent|diamond)",
+                        rc.name
+                    ))
+                }
+            };
+            let mut raw = gen_strand(
+                points,
+                &widths,
+                &thickness,
+                twists,
+                rc.orient_center,
+                cross,
+                rc.subdiv.unwrap_or(2),
+                rc.caps.unwrap_or(true),
+            );
+            if let Some(pos) = rc.pos {
+                raw.translate(pos);
+            }
+            Ok(raw)
+        }
+        other => Err(format!(
+            "part '{}' has unknown shape '{other}' (expected cube/cylinder/cone/sphere/capsule/torus/lathe/tube/strand)",
+            rc.name
+        )),
+    }
+}
+
+fn resolve_mirror_group(
+    src_group: Option<&str>,
+    mirror_name: &str,
+    groups: &mut Vec<Group>,
+    group_name_to_idx: &mut HashMap<String, usize>,
+    group_mirror_map: &mut HashMap<String, String>,
+) -> Option<String> {
+    let src_gname = src_group?;
+    if let Some(existing_mirror) = group_mirror_map.get(src_gname) {
+        return Some(existing_mirror.clone());
+    }
+    if group_name_to_idx.contains_key(mirror_name) {
+        group_mirror_map.insert(src_gname.to_string(), mirror_name.to_string());
+        return Some(mirror_name.to_string());
+    }
+    let sg = &groups[group_name_to_idx[src_gname]];
+    if sg.origin[0].abs() > 1e-6 {
+        let new_idx = groups.len();
+        groups.push(Group {
+            name: mirror_name.to_string(),
+            parent: sg.parent,
+            origin: [-sg.origin[0], sg.origin[1], sg.origin[2]],
+            rotation: [sg.rotation[0], -sg.rotation[1], -sg.rotation[2]],
+        });
+        group_name_to_idx.insert(mirror_name.to_string(), new_idx);
+        group_mirror_map.insert(src_gname.to_string(), mirror_name.to_string());
+        Some(mirror_name.to_string())
+    } else {
+        Some(src_gname.to_string())
+    }
+}
+
+fn parse_palette_entry(name: &str, v: &Value, preset_pyxel: bool) -> Result<MaterialSpec, String> {
+    match v {
+        Value::String(hex) => {
+            let mut color = parse_hex_color(hex)?;
+            if preset_pyxel {
+                let q = quantize_rgb_pyxel([color[0], color[1], color[2]]);
+                color = [q[0], q[1], q[2], color[3]];
+            }
+            Ok(MaterialSpec {
+                name: name.to_string(),
+                color,
+                metallic: 0.0,
+                roughness: 0.85,
+                emissive: [0, 0, 0],
+                emissive_strength: 0.0,
+            })
+        }
+        Value::Object(obj) => {
+            let hex = obj
+                .get("color")
+                .and_then(|c| c.as_str())
+                .ok_or_else(|| format!("palette '{name}' object must include 'color' hex"))?;
+            let mut color = parse_hex_color(hex)?;
+            let mut emissive = match obj.get("emissive").and_then(|e| e.as_str()) {
+                Some(eh) => {
+                    let ec = parse_hex_color(eh)?;
+                    [ec[0], ec[1], ec[2]]
+                }
+                None => [0, 0, 0],
+            };
+            if preset_pyxel {
+                let q = quantize_rgb_pyxel([color[0], color[1], color[2]]);
+                color = [q[0], q[1], q[2], color[3]];
+                if emissive != [0, 0, 0] {
+                    emissive = quantize_rgb_pyxel(emissive);
+                }
+            }
+            let metallic = obj
+                .get("metallic")
+                .and_then(|m| m.as_f64())
+                .unwrap_or(0.0)
+                .clamp(0.0, 1.0) as f32;
+            let roughness = obj
+                .get("roughness")
+                .and_then(|r| r.as_f64())
+                .unwrap_or(0.85)
+                .clamp(0.0, 1.0) as f32;
+            let emissive_strength = obj
+                .get("emissive_strength")
+                .and_then(|s| s.as_f64())
+                .unwrap_or(if emissive != [0, 0, 0] { 1.0 } else { 0.0 })
+                .clamp(0.0, 2.0) as f32;
+            Ok(MaterialSpec {
+                name: name.to_string(),
+                color,
+                metallic,
+                roughness,
+                emissive,
+                emissive_strength,
+            })
+        }
+        _ => Err(format!("palette '{name}' must be a hex string or object")),
+    }
+}
+
+fn resolve_material_spec(
+    spec: &str,
+    palette: &HashMap<String, MaterialSpec>,
+    preset_pyxel: bool,
+) -> Result<MaterialSpec, String> {
+    if let Some(m) = palette.get(spec) {
+        return Ok(m.clone());
+    }
+    if !spec.starts_with('#') {
+        let mut keys: Vec<&str> = palette.keys().map(|k| k.as_str()).collect();
+        keys.sort();
+        return Err(format!(
+            "unknown color/material '{spec}' (use #rrggbb hex or a palette key: [{}])",
+            keys.join(", ")
+        ));
+    }
+    let mut color = parse_hex_color(spec)?;
+    if preset_pyxel {
+        let q = quantize_rgb_pyxel([color[0], color[1], color[2]]);
+        color = [q[0], q[1], q[2], color[3]];
+    }
+    Ok(MaterialSpec {
+        name: spec.to_string(),
+        color,
+        metallic: 0.0,
+        roughness: 0.85,
+        emissive: [0, 0, 0],
+        emissive_strength: 0.0,
+    })
+}
+
+fn get_or_insert_material(
+    spec: &str,
+    palette: &HashMap<String, MaterialSpec>,
+    preset_pyxel: bool,
+    materials: &mut Vec<MaterialSpec>,
+    cache: &mut HashMap<String, usize>,
+) -> Result<usize, String> {
+    if let Some(&idx) = cache.get(spec) {
+        return Ok(idx);
+    }
+    let mat = resolve_material_spec(spec, palette, preset_pyxel)?;
+    let idx = materials.len();
+    materials.push(mat);
+    cache.insert(spec.to_string(), idx);
+    Ok(idx)
+}
+
+fn topo_sort_groups(
+    raw_groups: &[AiGroup],
+    idx_map: &HashMap<String, usize>,
+) -> Result<Vec<usize>, String> {
+    let mut state = vec![0u8; raw_groups.len()];
+    let mut order = Vec::with_capacity(raw_groups.len());
+
+    fn visit(
+        i: usize,
+        raw_groups: &[AiGroup],
+        idx_map: &HashMap<String, usize>,
+        state: &mut [u8],
+        order: &mut Vec<usize>,
+    ) -> Result<(), String> {
+        if state[i] == 2 {
+            return Ok(());
+        }
+        if state[i] == 1 {
+            return Err(format!(
+                "cyclic bone hierarchy detected involving group '{}'",
+                raw_groups[i].name
+            ));
+        }
+        state[i] = 1;
+        if let Some(ref p) = raw_groups[i].parent {
+            let pi = idx_map[p];
+            visit(pi, raw_groups, idx_map, state, order)?;
+        }
+        state[i] = 2;
+        order.push(i);
+        Ok(())
+    }
+
+    for i in 0..raw_groups.len() {
+        visit(i, raw_groups, idx_map, &mut state, &mut order)?;
+    }
+    Ok(order)
+}
+
+fn compute_anchored_bounds(
+    part_name: &str,
+    anc: &AiAnchor,
+    size: [f64; 3],
+    resolved: &HashMap<String, ([f64; 3], [f64; 3])>,
+) -> Result<([f64; 3], [f64; 3]), String> {
+    let mut targets: Vec<(&str, &str)> = Vec::new();
+    if let Some(ref t) = anc.above {
+        targets.push(("above", t));
+    }
+    if let Some(ref t) = anc.below {
+        targets.push(("below", t));
+    }
+    if let Some(ref t) = anc.front {
+        targets.push(("front", t));
+    }
+    if let Some(ref t) = anc.north {
+        targets.push(("north", t));
+    }
+    if let Some(ref t) = anc.back {
+        targets.push(("back", t));
+    }
+    if let Some(ref t) = anc.south {
+        targets.push(("south", t));
+    }
+    if let Some(ref t) = anc.left {
+        targets.push(("left", t));
+    }
+    if let Some(ref t) = anc.east {
+        targets.push(("east", t));
+    }
+    if let Some(ref t) = anc.right {
+        targets.push(("right", t));
+    }
+    if let Some(ref t) = anc.west {
+        targets.push(("west", t));
+    }
+    if targets.len() != 1 {
+        return Err(format!(
+            "part '{}' anchor must specify exactly one direction (above/below/front/back/left/right)",
+            part_name
+        ));
+    }
+    let (dir, target_name) = targets[0];
+    let &(t_from, t_to) = resolved.get(target_name).ok_or_else(|| {
+        format!(
+            "part '{}' anchor references unknown or later part '{}' (define '{}' earlier)",
+            part_name, target_name, target_name
+        )
+    })?;
+
+    let cx = (t_from[0] + t_to[0]) * 0.5;
+    let cy = (t_from[1] + t_to[1]) * 0.5;
+    let cz = (t_from[2] + t_to[2]) * 0.5;
+    let g = anc.gap;
+    let off = anc.offset;
+
+    let (mut from, mut to) = match dir {
+        "above" => (
+            [cx - size[0] * 0.5, t_to[1] + g, cz - size[2] * 0.5],
+            [cx + size[0] * 0.5, t_to[1] + g + size[1], cz + size[2] * 0.5],
+        ),
+        "below" => (
+            [cx - size[0] * 0.5, t_from[1] - g - size[1], cz - size[2] * 0.5],
+            [cx + size[0] * 0.5, t_from[1] - g, cz + size[2] * 0.5],
+        ),
+        "front" | "north" => (
+            [cx - size[0] * 0.5, cy - size[1] * 0.5, t_from[2] - g - size[2]],
+            [cx + size[0] * 0.5, cy + size[1] * 0.5, t_from[2] - g],
+        ),
+        "back" | "south" => (
+            [cx - size[0] * 0.5, cy - size[1] * 0.5, t_to[2] + g],
+            [cx + size[0] * 0.5, cy + size[1] * 0.5, t_to[2] + g + size[2]],
+        ),
+        "left" | "east" => (
+            [t_to[0] + g, cy - size[1] * 0.5, cz - size[2] * 0.5],
+            [t_to[0] + g + size[0], cy + size[1] * 0.5, cz + size[2] * 0.5],
+        ),
+        "right" | "west" => (
+            [t_from[0] - g - size[0], cy - size[1] * 0.5, cz - size[2] * 0.5],
+            [t_from[0] - g, cy + size[1] * 0.5, cz + size[2] * 0.5],
+        ),
+        _ => unreachable!(),
+    };
+    for i in 0..3 {
+        from[i] += off[i];
+        to[i] += off[i];
+    }
+    Ok((from, to))
+}
+
+fn resolve_cube_bounds(
+    rc: &AiPart,
+    resolved: &HashMap<String, ([f64; 3], [f64; 3])>,
+) -> Result<([f64; 3], [f64; 3]), String> {
+    if let Some(ref anc) = rc.anchor {
+        let size = rc.size.ok_or_else(|| {
+            format!("cube '{}' uses 'anchor' and must also specify 'size'", rc.name)
+        })?;
+        validate_size(&rc.name, size)?;
+        return compute_anchored_bounds(&rc.name, anc, size, resolved);
+    }
+
+    if let (Some(from), Some(size)) = (rc.from, rc.size) {
+        validate_size(&rc.name, size)?;
+        return Ok((from, [from[0] + size[0], from[1] + size[1], from[2] + size[2]]));
+    }
+
+    if let (Some(from), Some(to)) = (rc.from, rc.to) {
+        let size = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
+        validate_size(&rc.name, size)?;
+        return Ok((from, to));
+    }
+
+    Err(format!(
+        "cube '{}' must specify ('from' + 'size'), ('from' + 'to'), or ('anchor' + 'size')",
+        rc.name
+    ))
+}
+
+fn validate_size(name: &str, size: [f64; 3]) -> Result<(), String> {
+    if size[0] < 0.0 || size[1] < 0.0 || size[2] < 0.0 {
+        return Err(format!("part '{name}' cannot have negative size {size:?}"));
+    }
+    Ok(())
+}
+
+fn resolve_cube_faces(
+    rc: &AiPart,
+    from: [f64; 3],
+    to: [f64; 3],
+    default_color: [u8; 4],
+    palette: &HashMap<String, MaterialSpec>,
+    preset_pyxel: bool,
+) -> Result<[Option<FacePaint>; 6], String> {
+    let sx = (to[0] - from[0]).abs();
+    let sy = (to[1] - from[1]).abs();
+    let sz = (to[2] - from[2]).abs();
+
+    let dir_names = [
+        ("east", FaceDir::East),
+        ("west", FaceDir::West),
+        ("up", FaceDir::Up),
+        ("down", FaceDir::Down),
+        ("south", FaceDir::South),
+        ("north", FaceDir::North),
+    ];
+
+    let mut known_keys: HashSet<&str> = HashSet::new();
+    for (k, _) in dir_names {
+        known_keys.insert(k);
+    }
+    for key in rc.faces.keys() {
+        if !known_keys.contains(key.as_str()) {
+            return Err(format!(
+                "cube '{}' has unknown face '{}' (expected north/south/east/west/up/down)",
+                rc.name, key
+            ));
+        }
+    }
+
+    let mut out: [Option<FacePaint>; 6] = [None, None, None, None, None, None];
+    for (key, dir) in dir_names {
+        let (base_w, base_h) = match dir {
+            FaceDir::North | FaceDir::South => (sx.ceil().max(1.0) as u32, sy.ceil().max(1.0) as u32),
+            FaceDir::East | FaceDir::West => (sz.ceil().max(1.0) as u32, sy.ceil().max(1.0) as u32),
+            FaceDir::Up | FaceDir::Down => (sx.ceil().max(1.0) as u32, sz.ceil().max(1.0) as u32),
+        };
+
+        let Some(val) = rc.faces.get(key) else {
+            out[dir as usize] = Some(FacePaint {
+                width: base_w,
+                height: base_h,
+                fill: default_color,
+                pixels: Vec::new(),
+            });
+            continue;
+        };
+
+        out[dir as usize] = parse_face_spec(
+            &rc.name,
+            key,
+            val,
+            base_w,
+            base_h,
+            default_color,
+            palette,
+            preset_pyxel,
+        )?;
+    }
+
+    Ok(out)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn parse_face_spec(
+    cube_name: &str,
+    face_name: &str,
+    val: &Value,
+    base_w: u32,
+    base_h: u32,
+    default_color: [u8; 4],
+    palette: &HashMap<String, MaterialSpec>,
+    preset_pyxel: bool,
+) -> Result<Option<FacePaint>, String> {
+    match val {
+        Value::Null => Ok(None),
+        Value::String(s) if s == "none" => Ok(None),
+        Value::String(s) => {
+            let fill = resolve_material_spec(s, palette, preset_pyxel)?.color;
+            Ok(Some(FacePaint {
+                width: base_w,
+                height: base_h,
+                fill,
+                pixels: Vec::new(),
+            }))
+        }
+        Value::Object(obj) => {
+            if obj.get("hide").and_then(|v| v.as_bool()) == Some(true) {
+                return Ok(None);
+            }
+            let fill = match obj.get("fill").and_then(|v| v.as_str()) {
+                Some(c) => resolve_material_spec(c, palette, preset_pyxel)?.color,
+                None => default_color,
+            };
+
+            let mut w = base_w;
+            let mut h = base_h;
+            let mut pixels: Vec<(u32, u32, [u8; 4])> = Vec::new();
+
+            if let Some(grid_arr) = obj.get("grid").and_then(|v| v.as_array()) {
+                let legend = obj.get("legend").and_then(|v| v.as_object());
+                let gh = grid_arr.len() as u32;
+                let gw = grid_arr
+                    .iter()
+                    .filter_map(|r| r.as_str())
+                    .map(|s| s.chars().count() as u32)
+                    .max()
+                    .unwrap_or(1);
+                w = gw.max(1);
+                h = gh.max(1);
+                for (ry, row_val) in grid_arr.iter().enumerate() {
+                    let row_str = row_val.as_str().ok_or_else(|| {
+                        format!("cube '{cube_name}' face '{face_name}' grid rows must be strings")
+                    })?;
+                    for (rx, ch) in row_str.chars().enumerate() {
+                        if ch == '.' || ch == ' ' {
+                            continue;
+                        }
+                        let ch_str = ch.to_string();
+                        let col_ref = legend
+                            .and_then(|lg| lg.get(&ch_str))
+                            .and_then(|v| v.as_str())
+                            .unwrap_or(&ch_str);
+                        let col = resolve_material_spec(col_ref, palette, preset_pyxel)?.color;
+                        pixels.push((rx as u32, ry as u32, col));
+                    }
+                }
+            }
+
+            if let Some(dots_arr) = obj.get("dots").and_then(|v| v.as_array()) {
+                for dot in dots_arr {
+                    let arr = dot.as_array().ok_or_else(|| {
+                        format!("cube '{cube_name}' face '{face_name}' dots entries must be [x, y, color]")
+                    })?;
+                    if arr.len() < 3 {
+                        return Err(format!(
+                            "cube '{cube_name}' face '{face_name}' dot must have [x, y, color]"
+                        ));
+                    }
+                    let dx = arr[0].as_u64().ok_or_else(|| {
+                        format!("cube '{cube_name}' face '{face_name}' dot x must be non-negative int")
+                    })? as u32;
+                    let dy = arr[1].as_u64().ok_or_else(|| {
+                        format!("cube '{cube_name}' face '{face_name}' dot y must be non-negative int")
+                    })? as u32;
+                    let col_str = arr[2].as_str().ok_or_else(|| {
+                        format!("cube '{cube_name}' face '{face_name}' dot color must be a string")
+                    })?;
+                    let col = resolve_material_spec(col_str, palette, preset_pyxel)?.color;
+                    w = w.max(dx + 1);
+                    h = h.max(dy + 1);
+                    pixels.push((dx, dy, col));
+                }
+            }
+
+            Ok(Some(FacePaint {
+                width: w,
+                height: h,
+                fill,
+                pixels,
+            }))
+        }
+        _ => Err(format!(
+            "cube '{cube_name}' face '{face_name}' must be null, color string, or object"
+        )),
+    }
+}
+
+fn mirror_face_paints_x(src: &[Option<FacePaint>; 6]) -> [Option<FacePaint>; 6] {
+    let mut out: [Option<FacePaint>; 6] = [None, None, None, None, None, None];
+    let swap_map = [
+        (FaceDir::East as usize, FaceDir::West as usize),
+        (FaceDir::West as usize, FaceDir::East as usize),
+        (FaceDir::Up as usize, FaceDir::Up as usize),
+        (FaceDir::Down as usize, FaceDir::Down as usize),
+        (FaceDir::South as usize, FaceDir::South as usize),
+        (FaceDir::North as usize, FaceDir::North as usize),
+    ];
+    for (src_i, dst_i) in swap_map {
+        if let Some(ref fp) = src[src_i] {
+            let flipped_pixels = fp
+                .pixels
+                .iter()
+                .map(|&(px, py, col)| (fp.width.saturating_sub(1 + px), py, col))
+                .collect();
+            out[dst_i] = Some(FacePaint {
+                width: fp.width,
+                height: fp.height,
+                fill: fp.fill,
+                pixels: flipped_pixels,
+            });
+        }
+    }
+    out
+}
+
+fn parse_hex_color(hex: &str) -> Result<[u8; 4], String> {
+    let h = hex.trim_start_matches('#');
+    match h.len() {
+        3 => {
+            let r = u8::from_str_radix(&h[0..1], 16).map_err(|_| format!("invalid hex '{hex}'"))?;
+            let g = u8::from_str_radix(&h[1..2], 16).map_err(|_| format!("invalid hex '{hex}'"))?;
+            let b = u8::from_str_radix(&h[2..3], 16).map_err(|_| format!("invalid hex '{hex}'"))?;
+            Ok([r * 17, g * 17, b * 17, 255])
+        }
+        6 => {
+            let r = u8::from_str_radix(&h[0..2], 16).map_err(|_| format!("invalid hex '{hex}'"))?;
+            let g = u8::from_str_radix(&h[2..4], 16).map_err(|_| format!("invalid hex '{hex}'"))?;
+            let b = u8::from_str_radix(&h[4..6], 16).map_err(|_| format!("invalid hex '{hex}'"))?;
+            Ok([r, g, b, 255])
+        }
+        8 => {
+            let r = u8::from_str_radix(&h[0..2], 16).map_err(|_| format!("invalid hex '{hex}'"))?;
+            let g = u8::from_str_radix(&h[2..4], 16).map_err(|_| format!("invalid hex '{hex}'"))?;
+            let b = u8::from_str_radix(&h[4..6], 16).map_err(|_| format!("invalid hex '{hex}'"))?;
+            let a = u8::from_str_radix(&h[6..8], 16).map_err(|_| format!("invalid hex '{hex}'"))?;
+            Ok([r, g, b, a])
+        }
+        _ => Err(format!("invalid hex color '{hex}'")),
+    }
+}
+
+fn parse_interp(s: Option<&str>) -> AnimInterp {
+    match s {
+        Some("catmullrom") => AnimInterp::CatmullRom,
+        Some("step") => AnimInterp::Step,
+        _ => AnimInterp::Linear,
+    }
+}
+
+fn build_track(
+    group_index: usize,
+    channel: AnimChannel,
+    pts: &[(f64, [f64; 3])],
+    interp: AnimInterp,
+) -> AnimTrack {
+    let mut kfs: Vec<Keyframe> = pts
+        .iter()
+        .map(|&(t, value)| Keyframe {
+            time: t.max(0.0),
+            value,
+            interp,
+        })
+        .collect();
+    kfs.sort_by(|a, b| a.time.total_cmp(&b.time));
+    AnimTrack {
+        group_index,
+        channel,
+        keyframes: kfs,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parts_and_pbr_palette() {
+        let src = r##"{
+            "name": "poly_test",
+            "palette": {
+                "coat": "#d4186c",
+                "gold": { "color": "#e9c35b", "metallic": 0.9, "roughness": 0.2 }
+            },
+            "groups": [{ "name": "root" }],
+            "parts": [
+                { "name": "base", "group": "root", "shape": "cylinder", "r": 4, "h": 6, "color": "coat" },
+                { "name": "hat", "group": "root", "shape": "cone", "anchor": { "above": "base" }, "r": 3, "h": 5, "color": "gold" }
+            ]
+        }"##;
+        let model = parse_ai_json(src, false).unwrap();
+        assert_eq!(model.meshes.len(), 2);
+        assert_eq!(model.materials.len(), 2);
+        assert!(model.materials[1].metallic > 0.8);
+    }
+
+    #[test]
+    fn test_mirror_x_centered_group_and_limb() {
+        let src = r##"{
+            "name": "mix",
+            "palette": { "a": "#395c98" },
+            "groups": [
+                { "name": "prop", "pivot": [0, 5, 0] },
+                { "name": "arm_l", "parent": "prop", "pivot": [4, 4, 0] }
+            ],
+            "parts": [
+                { "name": "post_l", "group": "prop", "from": [3, 0, -0.5], "size": [1, 5, 1], "color": "a", "mirror_x": "post_r" },
+                { "name": "arm_box", "group": "arm_l", "shape": "capsule", "pos": [4, 0, 0], "r": 1, "h": 4, "color": "a", "mirror_x": "arm_r" }
+            ]
+        }"##;
+        let model = parse_ai_json(src, true).unwrap();
+        // prop, arm_l, arm_r (post_r stays inside prop!)
+        assert_eq!(model.groups.len(), 3);
+        assert_eq!(model.cubes.len(), 2);
+        assert_eq!(model.cubes[1].parent_group, Some(0));
+        assert_eq!(model.meshes.len(), 2);
+        assert_eq!(model.meshes[1].parent_group, Some(2));
+    }
+
+    #[test]
+    fn test_procedural_scale_centered() {
+        let src = r##"{
+            "name": "scaled_beard",
+            "palette": { "fur": "#eeeeee" },
+            "groups": [{ "name": "root" }],
+            "parts": [
+                {
+                    "name": "beard", "group": "root", "shape": "lathe",
+                    "pos": [0, 0, 0],
+                    "profile": [[0, 0], [3, 3], [0, 6]],
+                    "scale": [1.0, 1.0, 0.5],
+                    "seg": 8, "color": "fur"
+                }
+            ]
+        }"##;
+        let model = parse_ai_json(src, false).unwrap();
+        let max_z = model.meshes[0]
+            .positions
+            .iter()
+            .map(|p| p[2].abs())
+            .fold(0.0_f32, f32::max);
+        // 3.0 * 0.5 / 16.0 = 0.09375 m
+        assert!((max_z - 0.09375).abs() < 1e-4, "expected 0.09375, got {max_z}");
+    }
+
+    #[test]
+    fn test_strand_parse_and_mirror_x() {
+        let src = r##"{
+            "name": "hair_test",
+            "palette": { "silver": "#dce0e8" },
+            "groups": [{ "name": "head", "pivot": [0, 24, 0] }],
+            "parts": [
+                {
+                    "name": "lock_l",
+                    "group": "head",
+                    "shape": "strand",
+                    "points": [[2.0, 29.0, -0.5], [2.4, 27.0, -1.0], [1.9, 25.0, -0.9]],
+                    "widths": [1.0, 1.2, 0.0],
+                    "thickness": [0.45, 0.5, 0.0],
+                    "orient_center": [0.0, 27.0, 0.2],
+                    "color": "silver",
+                    "mirror_x": "lock_r"
+                }
+            ]
+        }"##;
+        let model = parse_ai_json(src, false).unwrap();
+        assert_eq!(model.meshes.len(), 2);
+        let max_l = model.meshes[0].positions.iter().map(|p| p[0]).fold(f32::NEG_INFINITY, f32::max);
+        let min_r = model.meshes[1].positions.iter().map(|p| p[0]).fold(f32::INFINITY, f32::min);
+        assert!((max_l + min_r).abs() < 1e-4, "expected mirrored X symmetry: {max_l} vs {min_r}");
+    }
+
+    #[test]
+    fn test_resolution_limits_reject_huge_seg() {
+        let json = r##"{"name":"big","palette":{"a":"#ff0000"},"groups":[{"name":"root","pivot":[0,0,0]}],
+            "parts":[{"name":"ball","group":"root","shape":"sphere","pos":[0,8,0],"size":[8,8,8],"seg":200000,"rings":200000,"color":"a"}]}"##;
+        let err = parse_ai_json(json, false).expect_err("huge seg must be rejected");
+        assert!(err.contains("too large"), "unexpected error: {err}");
+    }
+
+}

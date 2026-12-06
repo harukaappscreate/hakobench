@@ -1,0 +1,582 @@
+{
+  "name": "cyber_maiden",
+  "palette": {
+    "hair": { "color": "#1c1e26", "metallic": 0.08, "roughness": 0.72 },
+    "hair_hi": { "color": "#343746", "metallic": 0.1, "roughness": 0.65 },
+    "skin": { "color": "#e3bca4", "metallic": 0.0, "roughness": 0.8 },
+    "skin_shade": { "color": "#c99980", "metallic": 0.0, "roughness": 0.82 },
+    "eye_dark": "#12141b",
+    "eye_white": "#f4f6fa",
+    "lip": "#c68478",
+    "armor_silver": { "color": "#b4b6be", "metallic": 0.72, "roughness": 0.3 },
+    "armor_mid": { "color": "#7b7b85", "metallic": 0.65, "roughness": 0.38 },
+    "suit_navy": { "color": "#415465", "metallic": 0.14, "roughness": 0.62 },
+    "suit_dark": { "color": "#24262f", "metallic": 0.12, "roughness": 0.68 },
+    "glow_pink": { "color": "#f4b0dc", "emissive": "#f08cd0", "emissive_strength": 0.85 },
+    "glow_cyan": { "color": "#7ff4dc", "emissive": "#58e6c6", "emissive_strength": 0.9 }
+  },
+  "groups": [
+    { "name": "root", "pivot": [0, 0, 0] },
+    { "name": "torso", "parent": "root", "pivot": [0, 14.5, 0] },
+    { "name": "head", "parent": "torso", "pivot": [0, 24.4, 0] },
+    { "name": "ponytail", "parent": "head", "pivot": [0, 28.8, 2.7] },
+    { "name": "arm_l", "parent": "torso", "pivot": [3.2, 22.3, 0] },
+    { "name": "arm_r", "parent": "torso", "pivot": [-3.2, 22.3, 0] },
+    { "name": "leg_l", "parent": "root", "pivot": [1.55, 13.0, 0] },
+    { "name": "leg_r", "parent": "root", "pivot": [-1.55, 13.0, 0] }
+  ],
+  "cubes": [
+    {
+      "name": "head_face",
+      "group": "head",
+      "from": [-2.55, 25.0, -2.35],
+      "size": [5.1, 5.1, 4.7],
+      "color": "skin",
+      "faces": {
+        "north": {
+          "fill": "skin",
+          "grid": [
+            "hhhhhhhhhhhhhhhh",
+            "hhhhhhhhhhhhhhhh",
+            "hhhhhshhshhhhhhh",
+            "hhhhssssssshhhhh",
+            "hhsssssssssssshh",
+            "hhsddssssssddshh",
+            "hhsssssssssssshh",
+            "hhsdwsssssswdshh",
+            "hhsddssssssddshh",
+            "hhssdssssssdsshh",
+            "hhsssssssssssshh",
+            "hhsssssnnssssshh",
+            "hhsssssssssssshh",
+            "hhhssssllsssshhh",
+            "hhhhsssssssshhhh",
+            "hhhhsssssssshhhh"
+          ],
+          "legend": {
+            "h": "hair",
+            "s": "skin",
+            "d": "eye_dark",
+            "w": "eye_white",
+            "n": "skin_shade",
+            "l": "lip"
+          }
+        },
+        "south": { "fill": "hair" },
+        "east": { "fill": "hair" },
+        "west": { "fill": "hair" },
+        "up": { "fill": "hair" },
+        "down": { "fill": "skin_shade" }
+      }
+    }
+  ],
+  "parts": [
+    {
+      "name": "hair_crown",
+      "group": "head",
+      "shape": "sphere",
+      "pos": [0.0, 29.8, 0.45],
+      "size": [5.5, 3.3, 5.1],
+      "seg": 8,
+      "rings": 4,
+      "smooth": false,
+      "color": "hair"
+    },
+    {
+      "name": "hair_bun",
+      "group": "head",
+      "shape": "sphere",
+      "pos": [0.0, 30.8, 1.5],
+      "size": [2.4, 2.0, 2.2],
+      "seg": 6,
+      "rings": 3,
+      "smooth": false,
+      "color": "hair_hi"
+    },
+    {
+      "name": "hair_back_cap",
+      "group": "head",
+      "shape": "cube",
+      "from": [-2.75, 25.0, 1.2],
+      "size": [5.5, 4.6, 1.8],
+      "bevel": 0.4,
+      "bevel_seg": 1,
+      "color": "hair"
+    },
+    {
+      "name": "hair_side_l",
+      "group": "head",
+      "shape": "cube",
+      "from": [2.2, 24.4, -2.0],
+      "size": [0.85, 4.8, 3.6],
+      "bevel": 0.2,
+      "bevel_seg": 1,
+      "color": "hair",
+      "mirror_x": "hair_side_r"
+    },
+    {
+      "name": "ponytail_tie",
+      "group": "ponytail",
+      "shape": "torus",
+      "pos": [0.0, 29.0, 2.9],
+      "r_major": 0.85,
+      "r_minor": 0.26,
+      "seg": 8,
+      "tube_seg": 4,
+      "pivot": [0.0, 29.0, 2.9],
+      "rot": [72, 0, 0],
+      "smooth": false,
+      "color": "armor_mid"
+    },
+    {
+      "name": "ponytail_main",
+      "group": "ponytail",
+      "shape": "tube",
+      "points": [[0.0, 29.0, 2.7], [0.0, 28.4, 4.5], [0.0, 26.2, 5.4], [0.0, 23.6, 5.1]],
+      "radii": [0.85, 1.35, 1.45, 0.75],
+      "seg": 6,
+      "caps": true,
+      "smooth": false,
+      "color": "hair"
+    },
+    {
+      "name": "ponytail_tip",
+      "group": "ponytail",
+      "shape": "cone",
+      "pos": [0.0, 23.8, 5.1],
+      "r": 0.85,
+      "h": 2.2,
+      "seg": 5,
+      "pivot": [0.0, 23.8, 5.1],
+      "rot": [172, 0, 0],
+      "smooth": false,
+      "color": "hair_hi"
+    },
+    {
+      "name": "neck",
+      "group": "torso",
+      "shape": "cylinder",
+      "pos": [0.0, 23.2, 0.0],
+      "r": 0.82,
+      "h": 2.2,
+      "seg": 8,
+      "smooth": false,
+      "color": "skin"
+    },
+    {
+      "name": "neck_collar",
+      "group": "torso",
+      "shape": "torus",
+      "pos": [0.0, 23.3, 0.0],
+      "r_major": 1.3,
+      "r_minor": 0.34,
+      "seg": 8,
+      "tube_seg": 4,
+      "smooth": false,
+      "color": "armor_silver"
+    },
+    {
+      "name": "torso_core",
+      "group": "torso",
+      "shape": "lathe",
+      "pos": [0.0, 14.6, 0.0],
+      "profile": [[2.2, 0.0], [1.9, 2.2], [2.1, 4.5], [2.75, 7.2], [2.5, 8.6], [1.2, 8.9], [0.0, 9.0]],
+      "seg": 8,
+      "scale": [1.18, 1.0, 0.82],
+      "smooth": false,
+      "color": "suit_dark"
+    },
+    {
+      "name": "chest_vest",
+      "group": "torso",
+      "shape": "cube",
+      "from": [-2.35, 16.2, -1.95],
+      "size": [4.7, 5.4, 3.8],
+      "bevel": 0.35,
+      "bevel_seg": 1,
+      "color": "suit_navy"
+    },
+    {
+      "name": "chest_armor",
+      "group": "torso",
+      "shape": "cube",
+      "from": [-2.6, 19.6, -2.35],
+      "size": [5.2, 3.4, 4.5],
+      "bevel": 0.45,
+      "bevel_seg": 1,
+      "color": "armor_silver"
+    },
+    {
+      "name": "chest_glow_line",
+      "group": "torso",
+      "shape": "cube",
+      "from": [-0.22, 20.1, -2.5],
+      "size": [0.44, 2.2, 0.3],
+      "color": "glow_pink"
+    },
+    {
+      "name": "back_armor",
+      "group": "torso",
+      "shape": "cube",
+      "from": [-2.2, 19.4, 1.45],
+      "size": [4.4, 3.3, 1.15],
+      "bevel": 0.3,
+      "bevel_seg": 1,
+      "color": "armor_silver"
+    },
+    {
+      "name": "back_glow_bar",
+      "group": "torso",
+      "shape": "cube",
+      "from": [-1.0, 21.8, 2.45],
+      "size": [2.0, 0.35, 0.25],
+      "color": "glow_cyan"
+    },
+    {
+      "name": "rib_glow_l",
+      "group": "torso",
+      "shape": "cube",
+      "from": [1.35, 15.6, -2.1],
+      "size": [0.35, 3.4, 0.3],
+      "pivot": [1.5, 17.3, -1.95],
+      "rot": [0, 0, -10],
+      "color": "glow_cyan",
+      "mirror_x": "rib_glow_r"
+    },
+    {
+      "name": "waist_belt",
+      "group": "torso",
+      "shape": "cube",
+      "from": [-2.55, 14.3, -2.15],
+      "size": [5.1, 1.1, 4.3],
+      "bevel": 0.22,
+      "bevel_seg": 1,
+      "color": "armor_silver"
+    },
+    {
+      "name": "skirt_pleat",
+      "group": "torso",
+      "shape": "lathe",
+      "pos": [0.0, 11.4, 0.0],
+      "profile": [[3.85, 0.0], [3.35, 1.7], [2.65, 3.2], [0.0, 3.4]],
+      "seg": 8,
+      "scale": [1.14, 1.0, 0.82],
+      "smooth": false,
+      "color": "suit_dark"
+    },
+    {
+      "name": "skirt_tab_front",
+      "group": "torso",
+      "shape": "cube",
+      "from": [-1.25, 11.3, -2.75],
+      "size": [2.5, 3.2, 0.85],
+      "bevel": 0.15,
+      "bevel_seg": 1,
+      "pivot": [0.0, 14.3, -2.1],
+      "rot": [-14, 0, 0],
+      "color": "suit_navy"
+    },
+    {
+      "name": "pauldron_l",
+      "group": "arm_l",
+      "shape": "cube",
+      "from": [2.7, 21.1, -1.4],
+      "size": [2.8, 2.3, 2.8],
+      "bevel": 0.45,
+      "bevel_seg": 1,
+      "pivot": [3.4, 22.3, 0.0],
+      "rot": [0, 0, -28],
+      "color": "armor_silver"
+    },
+    {
+      "name": "upper_arm_l",
+      "group": "arm_l",
+      "shape": "cylinder",
+      "pos": [3.8, 21.6, 0.0],
+      "r_bottom": 0.78,
+      "r_top": 0.96,
+      "h": 4.1,
+      "seg": 6,
+      "pivot": [3.8, 21.6, 0.0],
+      "rot": [0, 0, -134],
+      "smooth": false,
+      "color": "suit_navy"
+    },
+    {
+      "name": "forearm_l",
+      "group": "arm_l",
+      "shape": "cylinder",
+      "pos": [6.5, 18.85, 0.0],
+      "r_bottom": 0.88,
+      "r_top": 0.72,
+      "h": 4.0,
+      "seg": 6,
+      "pivot": [6.5, 18.85, 0.0],
+      "rot": [0, 0, -130],
+      "smooth": false,
+      "color": "armor_silver"
+    },
+    {
+      "name": "glove_l",
+      "group": "arm_l",
+      "shape": "cube",
+      "from": [9.2, 14.9, -0.58],
+      "size": [1.1, 2.1, 1.15],
+      "bevel": 0.2,
+      "bevel_seg": 1,
+      "pivot": [9.75, 15.95, 0.0],
+      "rot": [0, 0, 48],
+      "color": "suit_dark"
+    },
+    {
+      "name": "pauldron_r",
+      "group": "arm_r",
+      "shape": "cube",
+      "from": [-5.5, 21.1, -1.4],
+      "size": [2.8, 2.3, 2.8],
+      "bevel": 0.45,
+      "bevel_seg": 1,
+      "pivot": [-3.4, 22.3, 0.0],
+      "rot": [0, 0, 28],
+      "color": "armor_silver"
+    },
+    {
+      "name": "upper_arm_r",
+      "group": "arm_r",
+      "shape": "cylinder",
+      "pos": [-3.8, 21.6, 0.0],
+      "r_bottom": 0.78,
+      "r_top": 0.96,
+      "h": 4.1,
+      "seg": 6,
+      "pivot": [-3.8, 21.6, 0.0],
+      "rot": [0, 0, 134],
+      "smooth": false,
+      "color": "suit_navy"
+    },
+    {
+      "name": "forearm_r",
+      "group": "arm_r",
+      "shape": "cylinder",
+      "pos": [-6.5, 18.85, 0.0],
+      "r_bottom": 0.88,
+      "r_top": 0.72,
+      "h": 4.0,
+      "seg": 6,
+      "pivot": [-6.5, 18.85, 0.0],
+      "rot": [0, 0, 130],
+      "smooth": false,
+      "color": "armor_silver"
+    },
+    {
+      "name": "glove_r",
+      "group": "arm_r",
+      "shape": "cube",
+      "from": [-10.3, 14.9, -0.58],
+      "size": [1.1, 2.1, 1.15],
+      "bevel": 0.2,
+      "bevel_seg": 1,
+      "pivot": [-9.75, 15.95, 0.0],
+      "rot": [0, 0, -48],
+      "color": "suit_dark"
+    },
+    {
+      "name": "thigh_skin_l",
+      "group": "leg_l",
+      "shape": "cylinder",
+      "pos": [1.55, 10.0, 0.0],
+      "r_bottom": 1.08,
+      "r_top": 1.28,
+      "h": 3.4,
+      "seg": 7,
+      "smooth": false,
+      "color": "skin"
+    },
+    {
+      "name": "thigh_sock_l",
+      "group": "leg_l",
+      "shape": "cylinder",
+      "pos": [1.55, 7.6, 0.0],
+      "r_bottom": 1.0,
+      "r_top": 1.12,
+      "h": 2.6,
+      "seg": 7,
+      "smooth": false,
+      "color": "suit_dark"
+    },
+    {
+      "name": "knee_guard_l",
+      "group": "leg_l",
+      "shape": "cube",
+      "from": [0.7, 6.2, -1.35],
+      "size": [1.7, 2.0, 2.3],
+      "bevel": 0.28,
+      "bevel_seg": 1,
+      "color": "armor_silver"
+    },
+    {
+      "name": "shin_l",
+      "group": "leg_l",
+      "shape": "cylinder",
+      "pos": [1.55, 1.6, 0.0],
+      "r_bottom": 0.85,
+      "r_top": 1.08,
+      "h": 4.9,
+      "seg": 7,
+      "smooth": false,
+      "color": "armor_mid"
+    },
+    {
+      "name": "boot_l",
+      "group": "leg_l",
+      "shape": "cube",
+      "from": [0.65, 0.0, -1.9],
+      "size": [1.8, 1.9, 3.2],
+      "bevel": 0.25,
+      "bevel_seg": 1,
+      "color": "suit_dark"
+    },
+    {
+      "name": "boot_toe_l",
+      "group": "leg_l",
+      "shape": "cube",
+      "from": [0.75, 0.1, -2.3],
+      "size": [1.6, 1.0, 1.1],
+      "bevel": 0.2,
+      "bevel_seg": 1,
+      "color": "armor_silver"
+    },
+    {
+      "name": "ankle_glow_l",
+      "group": "leg_l",
+      "shape": "cube",
+      "from": [1.25, 1.5, -1.98],
+      "size": [0.6, 0.4, 0.25],
+      "color": "glow_pink"
+    },
+    {
+      "name": "thigh_skin_r",
+      "group": "leg_r",
+      "shape": "cylinder",
+      "pos": [-1.55, 10.0, 0.0],
+      "r_bottom": 1.08,
+      "r_top": 1.28,
+      "h": 3.4,
+      "seg": 7,
+      "smooth": false,
+      "color": "skin"
+    },
+    {
+      "name": "thigh_sock_r",
+      "group": "leg_r",
+      "shape": "cylinder",
+      "pos": [-1.55, 7.6, 0.0],
+      "r_bottom": 1.0,
+      "r_top": 1.12,
+      "h": 2.6,
+      "seg": 7,
+      "smooth": false,
+      "color": "suit_dark"
+    },
+    {
+      "name": "knee_guard_r",
+      "group": "leg_r",
+      "shape": "cube",
+      "from": [-2.4, 6.2, -1.35],
+      "size": [1.7, 2.0, 2.3],
+      "bevel": 0.28,
+      "bevel_seg": 1,
+      "color": "armor_silver"
+    },
+    {
+      "name": "shin_r",
+      "group": "leg_r",
+      "shape": "cylinder",
+      "pos": [-1.55, 1.6, 0.0],
+      "r_bottom": 0.85,
+      "r_top": 1.08,
+      "h": 4.9,
+      "seg": 7,
+      "smooth": false,
+      "color": "armor_mid"
+    },
+    {
+      "name": "boot_r",
+      "group": "leg_r",
+      "shape": "cube",
+      "from": [-2.45, 0.0, -1.9],
+      "size": [1.8, 1.9, 3.2],
+      "bevel": 0.25,
+      "bevel_seg": 1,
+      "color": "suit_dark"
+    },
+    {
+      "name": "boot_toe_r",
+      "group": "leg_r",
+      "shape": "cube",
+      "from": [-2.35, 0.1, -2.3],
+      "size": [1.6, 1.0, 1.1],
+      "bevel": 0.2,
+      "bevel_seg": 1,
+      "color": "armor_silver"
+    },
+    {
+      "name": "ankle_glow_r",
+      "group": "leg_r",
+      "shape": "cube",
+      "from": [-1.85, 1.5, -1.98],
+      "size": [0.6, 0.4, 0.25],
+      "color": "glow_pink"
+    }
+  ],
+  "animations": [
+    {
+      "name": "idle",
+      "length": 1.4,
+      "loop": "loop",
+      "tracks": {
+        "torso": {
+          "pos": [[0.0, [0, 0, 0]], [0.7, [0, 0.25, 0]], [1.4, [0, 0, 0]]]
+        },
+        "ponytail": {
+          "rot": [[0.0, [0, 0, 0]], [0.7, [-6, 4, 0]], [1.4, [0, 0, 0]]]
+        },
+        "arm_l": {
+          "rot": [[0.0, [0, 0, 0]], [0.7, [0, 0, -4]], [1.4, [0, 0, 0]]]
+        },
+        "arm_r": {
+          "rot": [[0.0, [0, 0, 0]], [0.7, [0, 0, 4]], [1.4, [0, 0, 0]]]
+        }
+      }
+    },
+    {
+      "name": "walk",
+      "length": 1.0,
+      "loop": "loop",
+      "tracks": {
+        "torso": {
+          "pos": [[0.0, [0, 0, 0]], [0.25, [0, 0.4, 0]], [0.5, [0, 0, 0]], [0.75, [0, 0.4, 0]], [1.0, [0, 0, 0]]]
+        },
+        "leg_l": {
+          "rot": [[0.0, [24, 0, 0]], [0.5, [-24, 0, 0]], [1.0, [24, 0, 0]]]
+        },
+        "leg_r": {
+          "rot": [[0.0, [-24, 0, 0]], [0.5, [24, 0, 0]], [1.0, [-24, 0, 0]]]
+        },
+        "arm_l": {
+          "rot": [[0.0, [-20, 0, 0]], [0.5, [20, 0, 0]], [1.0, [-20, 0, 0]]]
+        },
+        "arm_r": {
+          "rot": [[0.0, [20, 0, 0]], [0.5, [-20, 0, 0]], [1.0, [20, 0, 0]]]
+        },
+        "ponytail": {
+          "rot": [[0.0, [4, 0, 0]], [0.25, [-8, 0, 4]], [0.5, [4, 0, 0]], [0.75, [-8, 0, -4]], [1.0, [4, 0, 0]]]
+        }
+      }
+    }
+  ],
+  "expect_visible": {
+    "front": ["head_face", "chest_armor", "skirt_tab_front", "knee_guard_l", "knee_guard_r"],
+    "any": ["ponytail_main", "back_armor"]
+  }
+}

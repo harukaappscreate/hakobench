@@ -1,0 +1,377 @@
+{
+  "name": "reindeer_sleigh",
+  "palette": {
+    "fur_brown": "#8b4852",
+    "fur_tan": "#d38441",
+    "glow_red": { "color": "#d4186c", "emissive": "#d4186c", "emissive_strength": 0.85 },
+    "black": "#000000",
+    "antler": "#e9c35b",
+    "collar": "#d4186c",
+    "gold": { "color": "#e9c35b", "metallic": 0.9, "roughness": 0.25 },
+    "wood_dark": "#2b335f",
+    "wood_light": "#d38441",
+    "gift_red": "#d4186c",
+    "gift_blue": "#395c98",
+    "gift_green": "#70c6a9"
+  },
+  "groups": [
+    { "name": "root", "pivot": [0, 0, 0] },
+    { "name": "deer_body", "parent": "root", "pivot": [0, 5.2, -6.5] },
+    { "name": "deer_head", "parent": "deer_body", "pivot": [0, 7.6, -9.3] },
+    { "name": "deer_fl_l", "parent": "deer_body", "pivot": [1.15, 4.2, -8.2] },
+    { "name": "deer_bl_l", "parent": "deer_body", "pivot": [1.15, 4.2, -4.6] },
+    { "name": "sleigh", "parent": "root", "pivot": [0, 1.8, 4.5] }
+  ],
+  "parts": [
+    {
+      "name": "deer_torso",
+      "group": "deer_body",
+      "shape": "capsule",
+      "pos": [0.0, 2.2, -6.5],
+      "r": 1.85,
+      "h": 6.2,
+      "seg": 8,
+      "rings": 2,
+      "pivot": [0.0, 5.3, -6.5],
+      "rot": [90, 0, 0],
+      "color": "fur_brown"
+    },
+    {
+      "name": "deer_chest",
+      "group": "deer_body",
+      "shape": "sphere",
+      "pos": [0.0, 5.6, -8.8],
+      "size": [3.2, 3.2, 2.8],
+      "seg": 6,
+      "rings": 3,
+      "color": "fur_tan"
+    },
+    {
+      "name": "deer_neck",
+      "group": "deer_body",
+      "shape": "cylinder",
+      "pos": [0.0, 5.5, -9.0],
+      "r_bottom": 1.25,
+      "r_top": 1.0,
+      "h": 2.9,
+      "seg": 6,
+      "pivot": [0.0, 5.8, -9.0],
+      "rot": [-15, 0, 0],
+      "color": "fur_brown"
+    },
+    {
+      "name": "deer_head",
+      "group": "deer_head",
+      "shape": "sphere",
+      "pos": [0.0, 8.9, -10.0],
+      "size": [3.0, 2.9, 3.4],
+      "seg": 6,
+      "rings": 3,
+      "color": "fur_brown"
+    },
+    {
+      "name": "deer_muzzle",
+      "group": "deer_head",
+      "shape": "sphere",
+      "pos": [0.0, 8.3, -11.45],
+      "size": [1.95, 1.6, 1.8],
+      "seg": 6,
+      "rings": 2,
+      "color": "fur_tan"
+    },
+    {
+      "name": "deer_nose",
+      "group": "deer_head",
+      "shape": "sphere",
+      "pos": [0.0, 8.65, -12.35],
+      "r": 0.56,
+      "seg": 5,
+      "rings": 2,
+      "color": "glow_red"
+    },
+    {
+      "name": "deer_eye_l",
+      "group": "deer_head",
+      "shape": "sphere",
+      "pos": [0.85, 9.25, -11.3],
+      "r": 0.28,
+      "seg": 4,
+      "rings": 2,
+      "color": "black",
+      "mirror_x": "deer_eye_r"
+    },
+    {
+      "name": "ear_l",
+      "group": "deer_head",
+      "shape": "sphere",
+      "pos": [1.55, 9.85, -9.5],
+      "size": [1.5, 0.75, 0.65],
+      "seg": 4,
+      "rings": 2,
+      "pivot": [1.25, 9.7, -9.5],
+      "rot": [0, 0, 26],
+      "color": "fur_brown",
+      "mirror_x": "ear_r"
+    },
+    {
+      "name": "antler_l",
+      "group": "deer_head",
+      "shape": "cylinder",
+      "pos": [0.9, 9.9, -9.7],
+      "r_bottom": 0.22,
+      "r_top": 0.13,
+      "h": 3.0,
+      "seg": 5,
+      "pivot": [0.9, 9.9, -9.7],
+      "rot": [-12, 0, -20],
+      "color": "antler",
+      "mirror_x": "antler_r"
+    },
+    {
+      "name": "antler_tine_l",
+      "group": "deer_head",
+      "shape": "cylinder",
+      "pos": [1.4, 11.1, -9.9],
+      "r_bottom": 0.17,
+      "r_top": 0.1,
+      "h": 1.4,
+      "seg": 4,
+      "pivot": [1.4, 11.1, -9.9],
+      "rot": [28, 0, -40],
+      "color": "antler",
+      "mirror_x": "antler_tine_r"
+    },
+    {
+      "name": "deer_tail",
+      "group": "deer_body",
+      "shape": "sphere",
+      "pos": [0.0, 6.2, -3.5],
+      "size": [0.95, 1.0, 1.3],
+      "seg": 4,
+      "rings": 2,
+      "pivot": [0.0, 6.2, -3.5],
+      "rot": [-28, 0, 0],
+      "color": "fur_tan"
+    },
+    {
+      "name": "collar",
+      "group": "deer_body",
+      "shape": "torus",
+      "pos": [0.0, 7.0, -9.3],
+      "r_major": 1.2,
+      "r_minor": 0.28,
+      "seg": 8,
+      "tube_seg": 3,
+      "pivot": [0.0, 7.0, -9.3],
+      "rot": [-15, 0, 0],
+      "color": "collar"
+    },
+    {
+      "name": "collar_bell",
+      "group": "deer_body",
+      "shape": "sphere",
+      "pos": [0.0, 6.55, -10.45],
+      "r": 0.48,
+      "seg": 5,
+      "rings": 2,
+      "color": "gold"
+    },
+    {
+      "name": "leg_fl_l",
+      "group": "deer_fl_l",
+      "shape": "cylinder",
+      "pos": [1.15, 0.7, -8.2],
+      "r_bottom": 0.45,
+      "r_top": 0.54,
+      "h": 3.7,
+      "seg": 5,
+      "color": "fur_brown",
+      "mirror_x": "deer_fl_r"
+    },
+    {
+      "name": "hoof_fl_l",
+      "group": "deer_fl_l",
+      "shape": "cylinder",
+      "pos": [1.15, 0.0, -8.2],
+      "r_bottom": 0.5,
+      "r_top": 0.46,
+      "h": 0.85,
+      "seg": 5,
+      "color": "black",
+      "mirror_x": "deer_fl_r"
+    },
+    {
+      "name": "leg_bl_l",
+      "group": "deer_bl_l",
+      "shape": "cylinder",
+      "pos": [1.15, 0.7, -4.6],
+      "r_bottom": 0.45,
+      "r_top": 0.56,
+      "h": 3.7,
+      "seg": 5,
+      "color": "fur_brown",
+      "mirror_x": "deer_bl_r"
+    },
+    {
+      "name": "hoof_bl_l",
+      "group": "deer_bl_l",
+      "shape": "cylinder",
+      "pos": [1.15, 0.0, -4.6],
+      "r_bottom": 0.5,
+      "r_top": 0.46,
+      "h": 0.85,
+      "seg": 5,
+      "color": "black",
+      "mirror_x": "deer_bl_r"
+    },
+    {
+      "name": "harness_l",
+      "group": "root",
+      "shape": "cylinder",
+      "pos": [1.9, -0.7, -3.2],
+      "r_bottom": 0.2,
+      "r_top": 0.2,
+      "h": 8.6,
+      "seg": 4,
+      "pivot": [1.9, 3.6, -3.2],
+      "rot": [-94, 0, 0],
+      "color": "wood_light",
+      "mirror_x": "harness_r"
+    },
+    {
+      "name": "runner_l",
+      "group": "sleigh",
+      "shape": "tube",
+      "points": [[3.2, 0.3, 8.6], [3.2, 0.3, 0.4], [3.2, 1.35, -1.3], [3.2, 2.7, -0.7]],
+      "r": 0.3,
+      "seg": 4,
+      "caps": true,
+      "color": "gold",
+      "mirror_x": "runner_r"
+    },
+    {
+      "name": "strut_f_l",
+      "group": "sleigh",
+      "shape": "cube",
+      "from": [2.9, 0.4, 1.2],
+      "size": [0.55, 1.45, 0.55],
+      "color": "wood_dark",
+      "mirror_x": "strut_f_r"
+    },
+    {
+      "name": "strut_b_l",
+      "group": "sleigh",
+      "shape": "cube",
+      "from": [2.9, 0.4, 6.8],
+      "size": [0.55, 1.45, 0.55],
+      "color": "wood_dark",
+      "mirror_x": "strut_b_r"
+    },
+    {
+      "name": "sleigh_floor",
+      "group": "sleigh",
+      "shape": "cube",
+      "from": [-3.5, 1.75, 0.3],
+      "size": [7.0, 0.7, 7.8],
+      "color": "wood_dark"
+    },
+    {
+      "name": "sleigh_side_l",
+      "group": "sleigh",
+      "shape": "cube",
+      "from": [3.1, 2.35, 0.5],
+      "size": [0.7, 2.6, 7.4],
+      "color": "wood_light",
+      "mirror_x": "sleigh_side_r"
+    },
+    {
+      "name": "sleigh_front",
+      "group": "sleigh",
+      "shape": "cube",
+      "from": [-3.8, 2.1, -0.2],
+      "size": [7.6, 2.7, 0.75],
+      "pivot": [0, 2.1, 0.3],
+      "rot": [-16, 0, 0],
+      "color": "wood_light"
+    },
+    {
+      "name": "sleigh_back",
+      "group": "sleigh",
+      "shape": "cube",
+      "from": [-3.8, 2.35, 7.5],
+      "size": [7.6, 4.0, 0.75],
+      "pivot": [0, 2.35, 7.8],
+      "rot": [12, 0, 0],
+      "color": "wood_light"
+    },
+    {
+      "name": "gift_red",
+      "group": "sleigh",
+      "shape": "cube",
+      "from": [-2.4, 2.4, 1.6],
+      "size": [2.3, 2.3, 2.3],
+      "color": "gift_red"
+    },
+    {
+      "name": "ribbon_red",
+      "group": "sleigh",
+      "shape": "cube",
+      "from": [-2.48, 2.4, 2.5],
+      "size": [2.46, 2.42, 0.5],
+      "color": "gold"
+    },
+    {
+      "name": "gift_blue",
+      "group": "sleigh",
+      "shape": "cube",
+      "from": [0.2, 2.4, 1.5],
+      "size": [2.5, 2.7, 2.4],
+      "color": "gift_blue"
+    },
+    {
+      "name": "ribbon_blue",
+      "group": "sleigh",
+      "shape": "cube",
+      "from": [1.18, 2.4, 1.42],
+      "size": [0.54, 2.82, 2.56],
+      "color": "gold"
+    },
+    {
+      "name": "gift_green",
+      "group": "sleigh",
+      "shape": "cube",
+      "from": [-1.2, 2.4, 4.3],
+      "size": [2.6, 2.2, 2.4],
+      "color": "gift_green"
+    },
+    {
+      "name": "ribbon_green",
+      "group": "sleigh",
+      "shape": "cube",
+      "from": [-1.28, 2.4, 5.25],
+      "size": [2.76, 2.32, 0.5],
+      "color": "gold"
+    }
+  ],
+  "animations": [
+    {
+      "name": "trot",
+      "length": 1.0,
+      "loop": "loop",
+      "interp": "catmullrom",
+      "tracks": {
+        "deer_body": { "pos": [[0.0, [0, 0, 0]], [0.25, [0, 0.45, 0]], [0.5, [0, 0, 0]], [0.75, [0, 0.45, 0]], [1.0, [0, 0, 0]]] },
+        "deer_head": { "rot": [[0.0, [-5, 0, 0]], [0.5, [7, 0, 0]], [1.0, [-5, 0, 0]]] },
+        "deer_fl_l": { "rot": [[0.0, [26, 0, 0]], [0.5, [-26, 0, 0]], [1.0, [26, 0, 0]]] },
+        "deer_fl_r": { "rot": [[0.0, [-26, 0, 0]], [0.5, [26, 0, 0]], [1.0, [-26, 0, 0]]] },
+        "deer_bl_l": { "rot": [[0.0, [-24, 0, 0]], [0.5, [24, 0, 0]], [1.0, [-24, 0, 0]]] },
+        "deer_bl_r": { "rot": [[0.0, [24, 0, 0]], [0.5, [-24, 0, 0]], [1.0, [24, 0, 0]]] },
+        "sleigh": { "rot": [[0.0, [-2, 0, 0]], [0.5, [2, 0, 0]], [1.0, [-2, 0, 0]]] }
+      }
+    }
+  ],
+  "expect_visible": {
+    "front": ["deer_nose", "deer_eye_l", "deer_eye_r", "antler_l", "antler_r", "deer_head", "collar_bell"],
+    "any": ["sleigh_floor", "runner_l", "gift_red", "gift_blue", "gift_green"]
+  }
+}

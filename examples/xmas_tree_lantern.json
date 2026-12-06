@@ -1,0 +1,311 @@
+{
+  "name": "xmas_tree_lantern",
+  "palette": {
+    "snow": "#eeeeee",
+    "wood_dark": "#8b4852",
+    "pine_green": "#19959c",
+    "iron": "#2b335f",
+    "lantern_warm": { "color": "#e9c35b", "emissive": "#e9c35b", "emissive_strength": 0.9 },
+    "gold": { "color": "#e9c35b", "metallic": 0.9, "roughness": 0.25 },
+    "orn_red": { "color": "#d4186c", "emissive": "#d4186c", "emissive_strength": 0.6 },
+    "orn_blue": { "color": "#7696de", "emissive": "#7696de", "emissive_strength": 0.6 },
+    "orn_orange": { "color": "#d38441", "emissive": "#d38441", "emissive_strength": 0.6 },
+    "gift_red": "#d4186c",
+    "gift_blue": "#395c98"
+  },
+  "groups": [
+    { "name": "root", "pivot": [0, 0, 0] },
+    { "name": "tree", "parent": "root", "pivot": [2.8, 1.4, 0.5] },
+    { "name": "star", "parent": "tree", "pivot": [2.8, 14.3, 0.5] },
+    { "name": "lantern", "parent": "root", "pivot": [-3.6, 10.6, -0.4] }
+  ],
+  "parts": [
+    {
+      "name": "snow_base",
+      "group": "root",
+      "shape": "cube",
+      "from": [-8.8, 0.0, -5.2],
+      "size": [17.6, 1.5, 10.4],
+      "bevel": 0.6,
+      "bevel_seg": 1,
+      "color": "snow"
+    },
+    {
+      "name": "tree_trunk",
+      "group": "tree",
+      "shape": "cylinder",
+      "pos": [2.8, 1.3, 0.5],
+      "r_bottom": 1.05,
+      "r_top": 0.9,
+      "h": 2.6,
+      "seg": 6,
+      "color": "wood_dark"
+    },
+    {
+      "name": "tree_t1",
+      "group": "tree",
+      "shape": "cone",
+      "pos": [2.8, 3.1, 0.5],
+      "r": 4.6,
+      "h": 4.2,
+      "seg": 8,
+      "smooth": false,
+      "color": "pine_green"
+    },
+    {
+      "name": "tree_t2",
+      "group": "tree",
+      "shape": "cone",
+      "pos": [2.8, 5.9, 0.5],
+      "r": 3.8,
+      "h": 3.8,
+      "seg": 8,
+      "smooth": false,
+      "color": "pine_green"
+    },
+    {
+      "name": "tree_t3",
+      "group": "tree",
+      "shape": "cone",
+      "pos": [2.8, 8.5, 0.5],
+      "r": 3.0,
+      "h": 3.4,
+      "seg": 8,
+      "smooth": false,
+      "color": "pine_green"
+    },
+    {
+      "name": "tree_t4",
+      "group": "tree",
+      "shape": "cone",
+      "pos": [2.8, 10.9, 0.5],
+      "r": 2.1,
+      "h": 3.0,
+      "seg": 8,
+      "smooth": false,
+      "color": "pine_green"
+    },
+    {
+      "name": "star_a",
+      "group": "star",
+      "shape": "cube",
+      "from": [2.0, 13.6, 0.15],
+      "size": [1.6, 1.6, 0.7],
+      "bevel": 0.15,
+      "bevel_seg": 1,
+      "color": "gold"
+    },
+    {
+      "name": "star_b",
+      "group": "star",
+      "shape": "cube",
+      "from": [2.0, 13.6, 0.15],
+      "size": [1.6, 1.6, 0.7],
+      "pivot": [2.8, 14.4, 0.5],
+      "rot": [0, 0, 45],
+      "bevel": 0.15,
+      "bevel_seg": 1,
+      "color": "gold"
+    },
+    {
+      "name": "orn_1",
+      "group": "tree",
+      "shape": "sphere",
+      "pos": [1.2, 4.2, -2.7],
+      "r": 0.48,
+      "seg": 4,
+      "rings": 2,
+      "color": "orn_red"
+    },
+    {
+      "name": "orn_2",
+      "group": "tree",
+      "shape": "sphere",
+      "pos": [4.5, 4.1, -2.5],
+      "r": 0.48,
+      "seg": 4,
+      "rings": 2,
+      "color": "orn_blue"
+    },
+    {
+      "name": "orn_3",
+      "group": "tree",
+      "shape": "sphere",
+      "pos": [2.8, 6.8, -2.6],
+      "r": 0.48,
+      "seg": 4,
+      "rings": 2,
+      "color": "orn_orange"
+    },
+    {
+      "name": "orn_4",
+      "group": "tree",
+      "shape": "sphere",
+      "pos": [5.4, 6.7, 0.2],
+      "r": 0.48,
+      "seg": 4,
+      "rings": 2,
+      "color": "orn_red"
+    },
+    {
+      "name": "orn_5",
+      "group": "tree",
+      "shape": "sphere",
+      "pos": [0.4, 7.0, 1.2],
+      "r": 0.48,
+      "seg": 4,
+      "rings": 2,
+      "color": "orn_blue"
+    },
+    {
+      "name": "orn_6",
+      "group": "tree",
+      "shape": "sphere",
+      "pos": [1.7, 9.4, -1.8],
+      "r": 0.46,
+      "seg": 4,
+      "rings": 2,
+      "color": "orn_blue"
+    },
+    {
+      "name": "orn_7",
+      "group": "tree",
+      "shape": "sphere",
+      "pos": [4.0, 9.3, -1.6],
+      "r": 0.46,
+      "seg": 4,
+      "rings": 2,
+      "color": "orn_orange"
+    },
+    {
+      "name": "orn_8",
+      "group": "tree",
+      "shape": "sphere",
+      "pos": [2.9, 11.6, -1.25],
+      "r": 0.42,
+      "seg": 4,
+      "rings": 2,
+      "color": "orn_red"
+    },
+    {
+      "name": "lantern_post",
+      "group": "root",
+      "shape": "tube",
+      "points": [[-6.2, 1.3, -0.4], [-6.2, 6.2, -0.4], [-5.6, 10.1, -0.4], [-3.4, 11.0, -0.4]],
+      "radii": [0.65, 0.52, 0.44, 0.36],
+      "seg": 6,
+      "caps": true,
+      "color": "wood_dark"
+    },
+    {
+      "name": "post_brace",
+      "group": "root",
+      "shape": "cylinder",
+      "pos": [-6.0, 8.0, -0.4],
+      "r_bottom": 0.24,
+      "r_top": 0.24,
+      "h": 2.9,
+      "seg": 5,
+      "pivot": [-6.0, 8.0, -0.4],
+      "rot": [0, 0, -45],
+      "color": "wood_dark"
+    },
+    {
+      "name": "lantern_ring",
+      "group": "lantern",
+      "shape": "torus",
+      "pos": [-3.6, 10.4, -0.4],
+      "r_major": 0.4,
+      "r_minor": 0.12,
+      "seg": 6,
+      "tube_seg": 3,
+      "pivot": [-3.6, 10.4, -0.4],
+      "rot": [90, 0, 0],
+      "color": "iron"
+    },
+    {
+      "name": "lantern_cap",
+      "group": "lantern",
+      "shape": "cone",
+      "pos": [-3.6, 9.25, -0.4],
+      "r_bottom": 1.45,
+      "r_top": 0.3,
+      "h": 1.0,
+      "seg": 6,
+      "smooth": false,
+      "color": "iron"
+    },
+    {
+      "name": "lantern_glow",
+      "group": "lantern",
+      "shape": "cylinder",
+      "pos": [-3.6, 7.25, -0.4],
+      "r_bottom": 0.9,
+      "r_top": 1.15,
+      "h": 2.0,
+      "seg": 6,
+      "smooth": false,
+      "color": "lantern_warm"
+    },
+    {
+      "name": "lantern_base",
+      "group": "lantern",
+      "shape": "cone",
+      "pos": [-3.6, 6.75, -0.4],
+      "r_bottom": 0.55,
+      "r_top": 1.05,
+      "h": 0.55,
+      "seg": 6,
+      "smooth": false,
+      "color": "iron"
+    },
+    {
+      "name": "gift_red",
+      "group": "root",
+      "shape": "cube",
+      "from": [-3.4, 1.4, -3.5],
+      "size": [2.2, 2.0, 2.2],
+      "color": "gift_red"
+    },
+    {
+      "name": "gift_red_ribbon",
+      "group": "root",
+      "shape": "cube",
+      "from": [-2.55, 1.4, -3.58],
+      "size": [0.5, 2.12, 2.36],
+      "color": "gold"
+    },
+    {
+      "name": "gift_blue",
+      "group": "root",
+      "shape": "cube",
+      "from": [4.9, 1.4, -3.1],
+      "size": [2.4, 2.2, 2.2],
+      "color": "gift_blue"
+    },
+    {
+      "name": "gift_blue_ribbon",
+      "group": "root",
+      "shape": "cube",
+      "from": [5.85, 1.4, -3.18],
+      "size": [0.5, 2.32, 2.36],
+      "color": "gold"
+    }
+  ],
+  "animations": [
+    {
+      "name": "glow_sway",
+      "length": 2.0,
+      "loop": "loop",
+      "interp": "catmullrom",
+      "tracks": {
+        "lantern": { "rot": [[0.0, [0, 0, -6]], [1.0, [0, 0, 6]], [2.0, [0, 0, -6]]] },
+        "star": { "rot": [[0.0, [0, 0, 0]], [1.0, [0, 180, 0]], [2.0, [0, 360, 0]]] }
+      }
+    }
+  ],
+  "expect_visible": {
+    "front": ["tree_t1", "tree_t2", "tree_t3", "tree_t4", "star_a", "lantern_glow", "lantern_post", "gift_red", "gift_blue"],
+    "any": ["snow_base", "tree_trunk"]
+  }
+}

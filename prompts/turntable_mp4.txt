@@ -1,0 +1,3 @@
+Smooth 360-degree orthographic turntable showcase video of <SUBJECT>, rotating clockwise at a constant steady speed around its vertical center axis on a fixed locked camera, completing one exact full rotation from front to right to back to left and back to front.
+Stylized low-poly 3D game asset aesthetic with crisp faceted geometry, chunky readable silhouettes, distinct rigid articulated parts and mechanical joints, clean color blocking with matte, brushed metallic, and glowing emissive accents.
+Centered in frame with consistent scale and generous empty margin, zero camera pan, zero zoom, zero tilt, soft even studio lighting, no ground plane, no cast shadows, solid flat light-gray background (#E6E6E6), no text or watermark.

@@ -1,0 +1,556 @@
+{
+  "name": "kitsune_automaton",
+  "palette": {
+    "ivory": { "color": "#ece2ce", "metallic": 0.12, "roughness": 0.45 },
+    "ivory_shade": { "color": "#cfc1a8", "metallic": 0.1, "roughness": 0.52 },
+    "gold": { "color": "#d8aa44", "metallic": 0.85, "roughness": 0.28 },
+    "crimson": { "color": "#a8243c", "metallic": 0.15, "roughness": 0.55 },
+    "indigo": { "color": "#2b2746", "metallic": 0.1, "roughness": 0.68 },
+    "slate_metal": { "color": "#6d7078", "metallic": 0.72, "roughness": 0.36 },
+    "dark_ink": { "color": "#1a1826", "metallic": 0.2, "roughness": 0.7 },
+    "lantern_glow": { "color": "#f8ecc8", "emissive": "#f5dc96", "emissive_strength": 0.78, "roughness": 0.35 }
+  },
+  "groups": [
+    { "name": "root", "pivot": [0, 0, 0] },
+    { "name": "torso", "parent": "root", "pivot": [0, 14.0, 0] },
+    { "name": "head", "parent": "torso", "pivot": [0, 21.0, 0] },
+    { "name": "arm_l", "parent": "torso", "pivot": [3.0, 19.6, 0] },
+    { "name": "arm_r", "parent": "torso", "pivot": [-3.0, 19.6, 0] },
+    { "name": "leg_l", "parent": "root", "pivot": [1.55, 11.5, 0] },
+    { "name": "leg_r", "parent": "root", "pivot": [-1.55, 11.5, 0] },
+    { "name": "tails", "parent": "torso", "pivot": [0, 11.2, 2.2] },
+    { "name": "lantern_arm", "parent": "torso", "pivot": [-0.8, 19.2, 2.5] },
+    { "name": "lantern", "parent": "lantern_arm", "pivot": [-8.2, 26.8, 4.8] }
+  ],
+  "parts": [
+    {
+      "name": "head_mask",
+      "group": "head",
+      "shape": "sphere",
+      "pos": [0.0, 23.9, -0.3],
+      "size": [5.2, 5.4, 5.4],
+      "seg": 8,
+      "rings": 4,
+      "smooth": false,
+      "color": "ivory"
+    },
+    {
+      "name": "snout_cone",
+      "group": "head",
+      "shape": "cone",
+      "pos": [0.0, 22.8, -2.1],
+      "r": 1.8,
+      "h": 3.0,
+      "seg": 4,
+      "pivot": [0.0, 22.8, -2.1],
+      "rot": [-104, 45, 0],
+      "smooth": false,
+      "color": "ivory"
+    },
+    {
+      "name": "nose_tip",
+      "group": "head",
+      "shape": "sphere",
+      "pos": [0.0, 22.25, -4.15],
+      "r": 0.42,
+      "seg": 6,
+      "rings": 3,
+      "smooth": false,
+      "color": "dark_ink"
+    },
+    {
+      "name": "eye_mark_l",
+      "group": "head",
+      "shape": "cube",
+      "from": [0.8, 23.7, -3.2],
+      "size": [1.5, 0.55, 0.72],
+      "pivot": [1.5, 24.0, -2.85],
+      "rot": [0, -28, 24],
+      "color": "crimson",
+      "mirror_x": "eye_mark_r"
+    },
+    {
+      "name": "cheek_mark_l",
+      "group": "head",
+      "shape": "cube",
+      "from": [1.4, 22.7, -2.8],
+      "size": [0.95, 0.38, 0.5],
+      "pivot": [1.85, 22.9, -2.55],
+      "rot": [0, -24, 18],
+      "color": "crimson",
+      "mirror_x": "cheek_mark_r"
+    },
+    {
+      "name": "ear_outer_l",
+      "group": "head",
+      "shape": "cone",
+      "pos": [1.65, 25.8, 0.4],
+      "r": 1.68,
+      "h": 6.5,
+      "seg": 4,
+      "pivot": [1.65, 25.8, 0.4],
+      "rot": [4, 45, -10],
+      "smooth": false,
+      "color": "ivory",
+      "mirror_x": "ear_outer_r"
+    },
+    {
+      "name": "ear_inner_l",
+      "group": "head",
+      "shape": "cone",
+      "pos": [1.6, 26.2, 0.05],
+      "r": 1.0,
+      "h": 5.3,
+      "seg": 4,
+      "pivot": [1.6, 26.2, 0.05],
+      "rot": [4, 45, -10],
+      "smooth": false,
+      "color": "crimson",
+      "mirror_x": "ear_inner_r"
+    },
+    {
+      "name": "neck_core",
+      "group": "torso",
+      "shape": "cylinder",
+      "pos": [0.0, 19.6, 0.0],
+      "r": 0.95,
+      "h": 2.4,
+      "seg": 6,
+      "smooth": false,
+      "color": "indigo"
+    },
+    {
+      "name": "torso_core",
+      "group": "torso",
+      "shape": "lathe",
+      "pos": [0.0, 12.2, 0.0],
+      "profile": [[2.3, 0.0], [1.95, 2.2], [2.45, 5.2], [2.8, 7.6], [1.5, 8.2], [0.0, 8.3]],
+      "seg": 8,
+      "scale": [1.15, 1.0, 0.85],
+      "smooth": false,
+      "color": "indigo"
+    },
+    {
+      "name": "chest_armor",
+      "group": "torso",
+      "shape": "cube",
+      "from": [-2.75, 16.0, -2.35],
+      "size": [5.5, 4.1, 4.7],
+      "bevel": 0.4,
+      "bevel_seg": 1,
+      "color": "ivory"
+    },
+    {
+      "name": "collar_gold",
+      "group": "torso",
+      "shape": "torus",
+      "pos": [0.0, 20.1, -0.1],
+      "r_major": 1.65,
+      "r_minor": 0.36,
+      "seg": 8,
+      "tube_seg": 4,
+      "smooth": false,
+      "color": "gold"
+    },
+    {
+      "name": "belt_band",
+      "group": "torso",
+      "shape": "cube",
+      "from": [-2.65, 13.8, -2.25],
+      "size": [5.3, 1.1, 4.5],
+      "bevel": 0.2,
+      "bevel_seg": 1,
+      "color": "gold"
+    },
+    {
+      "name": "belt_crest",
+      "group": "torso",
+      "shape": "cylinder",
+      "pos": [0.0, 14.3, -2.4],
+      "r": 1.25,
+      "h": 0.6,
+      "seg": 8,
+      "pivot": [0.0, 14.3, -2.4],
+      "rot": [90, 0, 0],
+      "smooth": false,
+      "color": "gold"
+    },
+    {
+      "name": "tasset_front_c",
+      "group": "torso",
+      "shape": "cube",
+      "from": [-1.6, 10.1, -2.45],
+      "size": [3.2, 3.8, 0.85],
+      "bevel": 0.2,
+      "bevel_seg": 1,
+      "pivot": [0.0, 13.8, -2.0],
+      "rot": [-14, 0, 0],
+      "color": "ivory"
+    },
+    {
+      "name": "tasset_side_l",
+      "group": "torso",
+      "shape": "cube",
+      "from": [2.2, 10.2, -1.6],
+      "size": [0.9, 3.8, 3.2],
+      "bevel": 0.2,
+      "bevel_seg": 1,
+      "pivot": [2.4, 13.8, 0.0],
+      "rot": [0, 0, -16],
+      "color": "ivory_shade",
+      "mirror_x": "tasset_side_r"
+    },
+    {
+      "name": "back_mount",
+      "group": "torso",
+      "shape": "cube",
+      "from": [-1.25, 17.2, 1.7],
+      "size": [2.5, 2.8, 1.4],
+      "bevel": 0.25,
+      "bevel_seg": 1,
+      "color": "slate_metal"
+    },
+    {
+      "name": "pauldron_l",
+      "group": "arm_l",
+      "shape": "cube",
+      "from": [2.4, 18.2, -1.5],
+      "size": [2.8, 2.2, 3.0],
+      "bevel": 0.35,
+      "bevel_seg": 1,
+      "pivot": [3.0, 19.6, 0.0],
+      "rot": [0, 0, -28],
+      "color": "ivory"
+    },
+    {
+      "name": "pauldron_trim_l",
+      "group": "arm_l",
+      "shape": "cube",
+      "from": [2.6, 19.9, -1.55],
+      "size": [2.5, 0.55, 3.1],
+      "pivot": [3.0, 19.6, 0.0],
+      "rot": [0, 0, -28],
+      "color": "gold"
+    },
+    {
+      "name": "upper_arm_l",
+      "group": "arm_l",
+      "shape": "cylinder",
+      "pos": [3.7, 18.8, 0.0],
+      "r_bottom": 0.85,
+      "r_top": 1.05,
+      "h": 3.4,
+      "seg": 6,
+      "pivot": [3.7, 18.8, 0.0],
+      "rot": [0, 0, -150],
+      "smooth": false,
+      "color": "indigo"
+    },
+    {
+      "name": "forearm_l",
+      "group": "arm_l",
+      "shape": "cylinder",
+      "pos": [5.35, 16.0, 0.0],
+      "r_bottom": 0.92,
+      "r_top": 0.72,
+      "h": 3.5,
+      "seg": 6,
+      "pivot": [5.35, 16.0, 0.0],
+      "rot": [0, 0, -152],
+      "smooth": false,
+      "color": "ivory"
+    },
+    {
+      "name": "hand_l",
+      "group": "arm_l",
+      "shape": "cube",
+      "from": [6.75, 11.7, -0.55],
+      "size": [0.95, 1.85, 1.1],
+      "bevel": 0.18,
+      "bevel_seg": 1,
+      "pivot": [7.2, 12.6, 0.0],
+      "rot": [0, 0, 26],
+      "color": "dark_ink"
+    },
+    {
+      "name": "pauldron_r",
+      "group": "arm_r",
+      "shape": "cube",
+      "from": [-5.2, 18.2, -1.5],
+      "size": [2.8, 2.2, 3.0],
+      "bevel": 0.35,
+      "bevel_seg": 1,
+      "pivot": [-3.0, 19.6, 0.0],
+      "rot": [0, 0, 28],
+      "color": "ivory"
+    },
+    {
+      "name": "pauldron_trim_r",
+      "group": "arm_r",
+      "shape": "cube",
+      "from": [-5.1, 19.9, -1.55],
+      "size": [2.5, 0.55, 3.1],
+      "pivot": [-3.0, 19.6, 0.0],
+      "rot": [0, 0, 28],
+      "color": "gold"
+    },
+    {
+      "name": "upper_arm_r",
+      "group": "arm_r",
+      "shape": "cylinder",
+      "pos": [-3.7, 18.8, 0.0],
+      "r_bottom": 0.85,
+      "r_top": 1.05,
+      "h": 3.4,
+      "seg": 6,
+      "pivot": [-3.7, 18.8, 0.0],
+      "rot": [0, 0, 150],
+      "smooth": false,
+      "color": "indigo"
+    },
+    {
+      "name": "forearm_r",
+      "group": "arm_r",
+      "shape": "cylinder",
+      "pos": [-5.35, 16.0, 0.0],
+      "r_bottom": 0.92,
+      "r_top": 0.72,
+      "h": 3.5,
+      "seg": 6,
+      "pivot": [-5.35, 16.0, 0.0],
+      "rot": [0, 0, 152],
+      "smooth": false,
+      "color": "ivory"
+    },
+    {
+      "name": "hand_r",
+      "group": "arm_r",
+      "shape": "cube",
+      "from": [-7.7, 11.7, -0.55],
+      "size": [0.95, 1.85, 1.1],
+      "bevel": 0.18,
+      "bevel_seg": 1,
+      "pivot": [-7.2, 12.6, 0.0],
+      "rot": [0, 0, -26],
+      "color": "dark_ink"
+    },
+    {
+      "name": "hakama_l",
+      "group": "leg_l",
+      "shape": "lathe",
+      "pos": [1.55, 6.4, 0.0],
+      "profile": [[1.25, 0.0], [2.1, 2.3], [1.95, 5.0], [1.35, 6.0], [0.0, 6.2]],
+      "seg": 7,
+      "scale": [1.0, 1.0, 1.15],
+      "smooth": false,
+      "color": "indigo"
+    },
+    {
+      "name": "greave_l",
+      "group": "leg_l",
+      "shape": "cylinder",
+      "pos": [1.55, 1.0, 0.0],
+      "r_bottom": 0.85,
+      "r_top": 1.35,
+      "h": 5.8,
+      "seg": 6,
+      "scale": [1.0, 1.0, 1.2],
+      "smooth": false,
+      "color": "ivory"
+    },
+    {
+      "name": "foot_l",
+      "group": "leg_l",
+      "shape": "cube",
+      "from": [0.85, 0.0, -2.0],
+      "size": [1.4, 1.25, 2.8],
+      "bevel": 0.18,
+      "bevel_seg": 1,
+      "color": "dark_ink"
+    },
+    {
+      "name": "hakama_r",
+      "group": "leg_r",
+      "shape": "lathe",
+      "pos": [-1.55, 6.4, 0.0],
+      "profile": [[1.25, 0.0], [2.1, 2.3], [1.95, 5.0], [1.35, 6.0], [0.0, 6.2]],
+      "seg": 7,
+      "scale": [1.0, 1.0, 1.15],
+      "smooth": false,
+      "color": "indigo"
+    },
+    {
+      "name": "greave_r",
+      "group": "leg_r",
+      "shape": "cylinder",
+      "pos": [-1.55, 1.0, 0.0],
+      "r_bottom": 0.85,
+      "r_top": 1.35,
+      "h": 5.8,
+      "seg": 6,
+      "scale": [1.0, 1.0, 1.2],
+      "smooth": false,
+      "color": "ivory"
+    },
+    {
+      "name": "foot_r",
+      "group": "leg_r",
+      "shape": "cube",
+      "from": [-2.25, 0.0, -2.0],
+      "size": [1.4, 1.25, 2.8],
+      "bevel": 0.18,
+      "bevel_seg": 1,
+      "color": "dark_ink"
+    },
+    {
+      "name": "tail_up_l",
+      "group": "tails",
+      "shape": "tube",
+      "points": [[0.6, 11.4, 1.8], [3.0, 11.0, 5.6], [6.0, 12.0, 9.6], [7.6, 14.8, 12.0]],
+      "radii": [0.95, 2.0, 2.15, 1.45],
+      "seg": 6,
+      "caps": true,
+      "smooth": false,
+      "color": "ivory",
+      "mirror_x": "tail_up_r"
+    },
+    {
+      "name": "tail_up_tip_l",
+      "group": "tails",
+      "shape": "cone",
+      "pos": [7.5, 14.6, 11.8],
+      "r": 1.45,
+      "h": 3.5,
+      "seg": 5,
+      "pivot": [7.5, 14.6, 11.8],
+      "rot": [26, -28, -22],
+      "smooth": false,
+      "color": "gold",
+      "mirror_x": "tail_up_tip_r"
+    },
+    {
+      "name": "tail_low_l",
+      "group": "tails",
+      "shape": "tube",
+      "points": [[0.6, 10.6, 1.8], [3.4, 7.6, 5.6], [6.6, 7.2, 9.4], [8.2, 9.4, 11.6]],
+      "radii": [0.95, 2.05, 2.2, 1.45],
+      "seg": 6,
+      "caps": true,
+      "smooth": false,
+      "color": "ivory_shade",
+      "mirror_x": "tail_low_r"
+    },
+    {
+      "name": "tail_low_tip_l",
+      "group": "tails",
+      "shape": "cone",
+      "pos": [8.0, 9.2, 11.4],
+      "r": 1.45,
+      "h": 3.3,
+      "seg": 5,
+      "pivot": [8.0, 9.2, 11.4],
+      "rot": [38, -26, -34],
+      "smooth": false,
+      "color": "gold",
+      "mirror_x": "tail_low_tip_r"
+    },
+    {
+      "name": "lantern_arm_tube",
+      "group": "lantern_arm",
+      "shape": "tube",
+      "points": [[0.0, 18.6, 2.5], [-2.8, 21.4, 3.6], [-5.8, 25.8, 4.6], [-8.4, 26.0, 4.8], [-8.4, 24.5, 4.8]],
+      "radii": [0.42, 0.36, 0.36, 0.32, 0.28],
+      "seg": 6,
+      "caps": true,
+      "smooth": false,
+      "color": "slate_metal"
+    },
+    {
+      "name": "lantern_cap_top",
+      "group": "lantern",
+      "shape": "cylinder",
+      "pos": [-8.4, 24.0, 4.8],
+      "r_bottom": 1.35,
+      "r_top": 0.95,
+      "h": 0.65,
+      "seg": 8,
+      "smooth": false,
+      "color": "dark_ink"
+    },
+    {
+      "name": "lantern_body",
+      "group": "lantern",
+      "shape": "lathe",
+      "pos": [-8.4, 20.0, 4.8],
+      "profile": [[1.15, 0.0], [1.58, 0.85], [1.62, 2.1], [1.58, 3.3], [1.15, 4.1], [0.0, 4.1]],
+      "seg": 8,
+      "smooth": false,
+      "color": "lantern_glow"
+    },
+    {
+      "name": "lantern_cap_bot",
+      "group": "lantern",
+      "shape": "cylinder",
+      "pos": [-8.4, 19.4, 4.8],
+      "r_bottom": 0.9,
+      "r_top": 1.3,
+      "h": 0.65,
+      "seg": 8,
+      "smooth": false,
+      "color": "dark_ink"
+    }
+  ],
+  "animations": [
+    {
+      "name": "idle",
+      "length": 1.6,
+      "loop": "loop",
+      "tracks": {
+        "torso": {
+          "pos": [[0.0, [0, 0, 0]], [0.8, [0, 0.28, 0]], [1.6, [0, 0, 0]]]
+        },
+        "tails": {
+          "rot": [[0.0, [0, 0, 0]], [0.8, [-4, 0, 0]], [1.6, [0, 0, 0]]]
+        },
+        "lantern": {
+          "rot": [[0.0, [0, 0, -4]], [0.8, [0, 0, 4]], [1.6, [0, 0, -4]]]
+        },
+        "head": {
+          "rot": [[0.0, [0, 0, 0]], [0.8, [3, 0, 0]], [1.6, [0, 0, 0]]]
+        }
+      }
+    },
+    {
+      "name": "walk",
+      "length": 1.0,
+      "loop": "loop",
+      "tracks": {
+        "torso": {
+          "pos": [[0.0, [0, 0, 0]], [0.25, [0, 0.35, 0]], [0.5, [0, 0, 0]], [0.75, [0, 0.35, 0]], [1.0, [0, 0, 0]]]
+        },
+        "leg_l": {
+          "rot": [[0.0, [22, 0, 0]], [0.5, [-22, 0, 0]], [1.0, [22, 0, 0]]]
+        },
+        "leg_r": {
+          "rot": [[0.0, [-22, 0, 0]], [0.5, [22, 0, 0]], [1.0, [-22, 0, 0]]]
+        },
+        "arm_l": {
+          "rot": [[0.0, [-18, 0, 0]], [0.5, [18, 0, 0]], [1.0, [-18, 0, 0]]]
+        },
+        "arm_r": {
+          "rot": [[0.0, [18, 0, 0]], [0.5, [-18, 0, 0]], [1.0, [18, 0, 0]]]
+        },
+        "tails": {
+          "rot": [[0.0, [4, 0, 0]], [0.5, [-6, 0, 0]], [1.0, [4, 0, 0]]]
+        },
+        "lantern": {
+          "rot": [[0.0, [6, 0, 0]], [0.5, [-6, 0, 0]], [1.0, [6, 0, 0]]]
+        }
+      }
+    }
+  ],
+  "expect_visible": {
+    "front": ["head_mask", "ear_inner_l", "ear_inner_r", "chest_armor", "belt_crest", "lantern_body"],
+    "any": ["tail_up_l", "tail_low_l", "back_mount"]
+  }
+}
