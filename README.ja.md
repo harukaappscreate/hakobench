@@ -15,28 +15,29 @@ UI・Electron・GPU を使わず、単体 CLI で完結する **AI エージェ�
 
 ## ビルド・インストール
 
-macOS（Apple Silicon）と Linux で確かめています。Windows は試していません。
+macOS（Apple Silicon）と Linux で確かめています。Windows は試していません。Rust のツール一式が必要です。
 
-### Cargo（Rust）
+### おすすめ：`cargo install`
 
 ```sh
-cargo build --release
+cargo install --path .
 ```
 
-生成バイナリ：`target/release/hakobench`
+`~/.cargo/bin` に `hakobench` が入るので、どのターミナルからでも使えます（AI エージェントが自分で開いたターミナルも含む）。
 
-### pip（`maturin` 経由で CLI を導入）
-
-ソースから Python 環境の PATH へ `hakobench` コマンドを直接インストールできます（Rust ツールチェーンが必要）：
+### pip（`maturin` 経由）
 
 ```sh
 pip install .
 ```
 
-wheel を単体ビルドする場合：
+今の Python 環境に `hakobench` が入ります。仮想環境（`.venv`）に入れた場合は、その環境を有効にしている間だけ見つかります。AI エージェントが自分でターミナルを開くときは、場所（例：`.venv/bin/hakobench`）を伝えてください。
+
+### ビルドだけ
 
 ```sh
-maturin build --release
+cargo build --release   # 本体：target/release/hakobench
+maturin build --release # wheel を単体で作る
 ```
 
 ---
@@ -58,32 +59,33 @@ maturin build --release
 
 ## AI エージェントへの渡し方
 
-1. まず仕様を AI へ渡します：
+`hakobench` は、ターミナルのコマンドを自分で打てる AI エージェント（コーディング用の AI など）向けの道具です。JSON は人が書くのではなく、AI が書きます。「〇〇を作って」と一言頼めば、AI が JSON を書き、ビルドし、検査の結果を読んで、自分で直します。
+
+頼み方の例：
+
+> hakobench を使って、小さな黒猫のマスコットを作って。まず `hakobench spec` を読んで。モデルの JSON を書いたら `hakobench build cat.json --glb cat.glb --bbmodel cat.bbmodel --render cat_4view.png --strict` を実行して、エラーと警告が 0 になるまで JSON を直して。最後に 4 面図の PNG を見せて。
+
+AI がすること：
+
+1. 短い仕様（`hakobench spec`。約 600 語で、そのまま動く見本と全部のキーの説明つき）か、JSON Schema（`hakobench spec --schema`）を読む
+2. JSON を書いて、まとめて書き出す：
    ```sh
-   ./target/release/hakobench spec
-   # JSON Schema が必要な場合:
-   ./target/release/hakobench spec --schema
-   ```
-2. AI が生成した JSON をパイプまたはファイルで渡し、`.glb`・`.bbmodel`・確認用 PNG を一発生成します：
-   ```sh
-   cat model.json | ./target/release/hakobench build - \
+   hakobench build model.json \
      --glb out.glb \
      --bbmodel out.bbmodel \
      --render out_4view.png \
      --strip walk:4:out_walk_strip.png \
-     --preset pyxel \
      --strict
    ```
-3. *（任意）* 2×2 正投影 4 面図からローポリ形状へテクスチャを直接 UV 投影ベイクする場合：
+3. `build` / `lint` / `inspect` が返す **Zero-Vision の JSON**（隠れた部品・浮いた部品・色が近い部品・見えるはずの部品が見えない、など）を読んで、数ミリ秒ずつ直す。PNG は最後に見るだけ
+4. （任意）2×2 の 4 面図をモデルに貼る：
    ```sh
-   ./target/release/hakobench project turnaround_2x2.png examples/clockwork_owl.json \
-     --mode auto \
-     --atlas-size 1024 \
-     --glb clockwork_owl_proj.glb \
-     --bbmodel clockwork_owl_proj.bbmodel \
-     --render clockwork_owl_proj_4view.png
+   hakobench project turnaround_2x2.png model.json \
+     --mode auto --atlas-size 1024 \
+     --glb model_proj.glb --bbmodel model_proj.bbmodel --render model_proj_4view.png
    ```
-4. AI はまず `inspect` / `lint` の **Zero-Vision JSON フィードバック**（隠蔽パーツ・色同化・宙浮き）で位置や色を自己修正し、仕上げに 4 視点／コマ送り PNG を確認します。
+
+チャットだけの AI（ターミナルを使えない AI）でも、`spec` の出力をチャットに貼り、AI が書いた JSON を保存して自分で `build` を実行し、結果を貼り返す、という形で使えます。
 
 ---
 
@@ -121,7 +123,7 @@ maturin build --release
 * `examples/xmas_tree_lantern.json` — 角丸雪台座＋オーナメント付きツリー＆揺れる六角ランタン（`glow_sway` アニメ付き）
 
 ```sh
-./target/release/hakobench build examples/santa_claus.json \
+hakobench build examples/santa_claus.json \
   --glb santa_claus.glb \
   --bbmodel santa_claus.bbmodel \
   --render santa_claus_4view.png \

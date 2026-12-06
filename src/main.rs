@@ -1,4 +1,5 @@
 //! CLI entry point for `hakobench`.
+#![recursion_limit = "256"]
 
 mod analyze;
 mod bbmodel;

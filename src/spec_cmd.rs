@@ -11,20 +11,34 @@ JSON Input Schema:
 {
   "name": "model_name",
   "palette": {
-    "mat": "#rrggbb",
+    "mat": "#5b6c8f",
     "gold": { "color": "#e9c35b", "metallic": 0.9, "roughness": 0.25 },
     "glow": { "color": "#d4186c", "emissive": "#d4186c", "emissive_strength": 0.8 }
   },
-  "groups": [{ "name": "root", "pivot": [0,0,0] }],
+  "groups": [
+    { "name": "root", "pivot": [0,0,0] },
+    { "name": "lid", "parent": "root", "pivot": [0,10,0] }
+  ],
   "parts": [
-    { "name": "box", "group": "root", "from": [-4,0,-2], "size": [8,10,4], "color": "mat", "bevel": 0 },
-    { "name": "hat", "group": "root", "shape": "cone", "anchor": { "above": "box" }, "r": 3, "h": 5, "seg": 10, "color": "mat" }
+    { "name": "box", "group": "root", "from": [-4,0,-2], "size": [8,10,4], "color": "mat",
+      "faces": { "north": { "fill": "mat", "dots": [[2,3,"glow"],[5,3,"glow"]] } } },
+    { "name": "knob", "group": "root", "shape": "sphere", "pos": [4.5,5,0], "r": 1.2, "seg": 10, "rings": 6, "color": "gold" },
+    { "name": "hat", "group": "lid", "shape": "cone", "anchor": { "above": "box" }, "r": 3, "h": 5, "seg": 10, "rot": [0,0,10], "color": "gold" }
   ],
   "animations": [
-    { "name": "walk", "length": 1.0, "loop": "loop", "tracks": { "root": { "rot": [[0,[0,0,0]], [1,[0,360,0]]] } } }
+    { "name": "walk", "length": 1.0, "loop": "loop", "interp": "linear", "tracks": {
+      "root": { "rot": [[0,[0,0,0]], [1,[0,360,0]]] },
+      "lid": { "pos": [[0,[0,0,0]], [0.5,[0,1,0]], [1,[0,0,0]]] } } }
   ],
   "expect_visible": { "front": ["box", "hat"], "any": [] }
 }
+
+Keys (positions and sizes in units; angles in degrees):
+- part: `name` (unique), `group`, `color` or `material` (palette key or "#rrggbb"), `shape` (default `cube`), `rot: [x,y,z]` around `pivot: [x,y,z]` (default: part center), `cubes` and `parts` arrays both work.
+- where a part goes: cube `from` + `size` (or `from` + `to`); cylinder/cone/capsule/lathe `pos` = bottom center; sphere/torus `pos` = center (torus lies flat around +Y); tube/strand `points` are absolute; any shape can use `anchor` instead.
+- group: `name`, `parent` (group name), `pivot`, `rot`. Animation tracks are keyed by group name.
+- faces (plain cube, `bevel: 0`): keys `north` (front), `south`, `east`, `west`, `up`, `down`. Value = palette key, `"none"`/null (hidden), or `{ "fill": key, "dots": [[x,y,key],...], "grid": ["ab.", ...], "legend": { "a": key }, "hide": false }` (`.` or space = no paint).
+- animation: `length` (sec), `loop`: `loop` | `hold` | `once` (default), `interp`: `linear` (default) | `step` | `catmullrom` (also per track), `snapping` (fps, default 24); each track has optional `pos` / `rot` / `scale` lists of `[time, [x,y,z]]`.
 
 Shapes (`parts` or `cubes`):
 - cube (default): `from`+`size`/`to`/`anchor`, optional `bevel`, `faces` (`fill`/`dots`/`grid`/`legend`/null).
@@ -48,30 +62,174 @@ Commands:
   hakobench inspect <in.json|in.bbmodel> [--preset pyxel]
   hakobench lint <in.json|in.bbmodel> [--preset pyxel] [--strict]
   hakobench convert <in.bbmodel> -o <out.glb> [--preset pyxel]
-  hakobench match <media.(png|jpg|jpeg|mp4)> [<in.json|in.bbmodel>] [--layout auto|2x2|single] [--frames N] [--times t0,t1,t2,t3] [--sheet out.png] [--diff out.png] [--preset pyxel]
+  hakobench match <media.(png|jpg|jpeg|mp4|mov|webm)> [<in.json|in.bbmodel>] [--layout auto|2x2|single] [--frames N] [--times t0,t1,t2,t3] [--sheet out.png] [--diff out.png] [--preset pyxel]
   hakobench project <media.(png|jpg|jpeg)> <in.json|in.bbmodel> [--mode auto|front|front-back|4view] [--bake atlas|direct] [--fit bbox|height] [--align on|off] [--erode 2] [--atlas-size 1024] [--parts a,b] [--exclude-parts a,b] [--occluder-pad 0] [--color-guard 0] [--guard-exempt a,b] [--glb out.glb] [--bbmodel out.bbmodel] [--render out.png] [--atlas out_atlas.png]
 "##
 }
 
 /// Returns a JSON Schema describing the AI model input JSON format.
 pub fn json_schema() -> Value {
+    let vec3 = json!({ "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 });
+    let keyframes = json!({
+        "type": "array",
+        "items": { "type": "array", "prefixItems": [{ "type": "number" }, vec3.clone()], "minItems": 2, "maxItems": 2 }
+    });
+    let face = json!({
+        "oneOf": [
+            { "type": "null" },
+            { "type": "string", "description": "palette key, #rrggbb, or \"none\" to hide" },
+            {
+                "type": "object",
+                "properties": {
+                    "fill": { "type": "string" },
+                    "dots": { "type": "array", "items": { "type": "array", "description": "[x, y, color]" } },
+                    "grid": { "type": "array", "items": { "type": "string" }, "description": "rows; '.' or space = no paint" },
+                    "legend": { "type": "object", "additionalProperties": { "type": "string" } },
+                    "hide": { "type": "boolean" }
+                }
+            }
+        ]
+    });
+    let anchor_target = json!({ "type": "string" });
     json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "hakobench_input",
         "type": "object",
         "properties": {
             "name": { "type": "string" },
-            "palette": { "type": "object" },
-            "groups": { "type": "array" },
-            "cubes": { "type": "array" },
-            "parts": { "type": "array" },
-            "animations": { "type": "array" },
+            "palette": {
+                "type": "object",
+                "additionalProperties": {
+                    "oneOf": [
+                        { "type": "string", "description": "#rrggbb" },
+                        {
+                            "type": "object",
+                            "properties": {
+                                "color": { "type": "string" },
+                                "metallic": { "type": "number" },
+                                "roughness": { "type": "number" },
+                                "emissive": { "type": "string" },
+                                "emissive_strength": { "type": "number" }
+                            },
+                            "required": ["color"]
+                        }
+                    ]
+                }
+            },
+            "groups": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "name": { "type": "string" },
+                        "parent": { "type": "string" },
+                        "pivot": vec3.clone(),
+                        "rot": vec3.clone()
+                    },
+                    "required": ["name"]
+                }
+            },
+            "cubes": { "type": "array", "items": { "$ref": "#/$defs/part" } },
+            "parts": { "type": "array", "items": { "$ref": "#/$defs/part" } },
+            "animations": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "name": { "type": "string" },
+                        "length": { "type": "number" },
+                        "loop": { "enum": ["loop", "hold", "once"] },
+                        "interp": { "enum": ["linear", "step", "catmullrom"] },
+                        "snapping": { "type": "number" },
+                        "tracks": {
+                            "type": "object",
+                            "description": "keyed by group name",
+                            "additionalProperties": {
+                                "type": "object",
+                                "properties": {
+                                    "pos": keyframes.clone(),
+                                    "rot": keyframes.clone(),
+                                    "scale": keyframes.clone(),
+                                    "interp": { "enum": ["linear", "step", "catmullrom"] }
+                                }
+                            }
+                        }
+                    },
+                    "required": ["name", "length"]
+                }
+            },
             "expect_visible": {
                 "type": ["array", "object"],
                 "properties": {
                     "front": { "type": "array", "items": { "type": "string" } },
                     "any": { "type": "array", "items": { "type": "string" } }
                 }
+            }
+        },
+        "$defs": {
+            "part": {
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string" },
+                    "shape": { "enum": ["cube", "cylinder", "cone", "sphere", "capsule", "torus", "lathe", "tube", "strand"] },
+                    "group": { "type": "string" },
+                    "color": { "type": "string" },
+                    "material": { "type": "string" },
+                    "from": vec3.clone(),
+                    "to": vec3.clone(),
+                    "size": vec3.clone(),
+                    "pos": vec3.clone(),
+                    "pivot": vec3.clone(),
+                    "rot": vec3.clone(),
+                    "scale": vec3.clone(),
+                    "inflate": { "type": "number" },
+                    "smooth": { "type": "boolean" },
+                    "mirror_x": { "type": "string" },
+                    "anchor": {
+                        "type": "object",
+                        "properties": {
+                            "above": anchor_target.clone(), "below": anchor_target.clone(),
+                            "front": anchor_target.clone(), "back": anchor_target.clone(),
+                            "left": anchor_target.clone(), "right": anchor_target.clone(),
+                            "north": anchor_target.clone(), "south": anchor_target.clone(),
+                            "east": anchor_target.clone(), "west": anchor_target.clone(),
+                            "gap": { "type": "number" },
+                            "offset": vec3.clone()
+                        }
+                    },
+                    "faces": {
+                        "type": "object",
+                        "properties": {
+                            "north": face.clone(), "south": face.clone(), "east": face.clone(),
+                            "west": face.clone(), "up": face.clone(), "down": face.clone()
+                        },
+                        "additionalProperties": false
+                    },
+                    "bevel": { "type": "number" },
+                    "bevel_seg": { "type": "integer", "minimum": 1, "maximum": 8 },
+                    "r": { "type": "number" },
+                    "r_bottom": { "type": "number" },
+                    "r_top": { "type": "number" },
+                    "r_major": { "type": "number" },
+                    "r_minor": { "type": "number" },
+                    "h": { "type": "number" },
+                    "seg": { "type": "integer", "minimum": 1, "maximum": 256 },
+                    "rings": { "type": "integer", "minimum": 1, "maximum": 128 },
+                    "tube_seg": { "type": "integer", "minimum": 1, "maximum": 128 },
+                    "profile": { "type": "array", "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 } },
+                    "points": { "type": "array", "items": vec3.clone() },
+                    "radii": { "type": "array", "items": { "type": "number" } },
+                    "caps": { "type": "boolean" },
+                    "w": { "type": "number" },
+                    "t": { "type": "number" },
+                    "widths": { "type": "array", "items": { "type": "number" } },
+                    "thickness": { "type": "array", "items": { "type": "number" } },
+                    "twist": { "type": "array", "items": { "type": "number" } },
+                    "orient_center": vec3.clone(),
+                    "cross": { "enum": ["crescent", "diamond"] },
+                    "subdiv": { "type": "integer", "minimum": 1, "maximum": 4 }
+                },
+                "required": ["name"]
             }
         }
     })

@@ -15,28 +15,29 @@ A single-binary, **agent-first headless 3D (box + low-poly) modeler, rigid anima
 
 ## Build & Install
 
-Tested on macOS (Apple Silicon) and Linux. Windows is not tested.
+Tested on macOS (Apple Silicon) and Linux. Windows is not tested. A Rust toolchain is required.
 
-### Cargo (Rust)
+### Recommended: `cargo install`
 
 ```sh
-cargo build --release
+cargo install --path .
 ```
 
-Output binary: `target/release/hakobench`
+This puts `hakobench` in `~/.cargo/bin`, so it works from any terminal, including terminals opened by an AI agent.
 
-### pip (Python CLI wrapper via `maturin`)
-
-Install the `hakobench` CLI directly into your Python environment from source (requires a Rust toolchain):
+### pip (via `maturin`)
 
 ```sh
 pip install .
 ```
 
-Or build a standalone wheel:
+This installs `hakobench` into the active Python environment. If that is a virtual environment (`.venv`), the command is only found while it is activated. Tell your AI agent the full path (for example `.venv/bin/hakobench`) if it opens its own terminal.
+
+### Build only
 
 ```sh
-maturin build --release
+cargo build --release   # binary: target/release/hakobench
+maturin build --release # standalone wheel
 ```
 
 ---
@@ -58,32 +59,33 @@ maturin build --release
 
 ## Agent Workflow
 
-1. Give the compact specification to your AI agent:
+`hakobench` is made for AI agents that can run terminal commands (for example coding agents). You do not write the JSON yourself: ask the agent for a model in one message, and it writes the JSON, builds, reads the diagnostics and fixes the JSON on its own.
+
+Example request to an agent:
+
+> Use hakobench to make a small black cat mascot. First run `hakobench spec` and read it. Write the model JSON, then run `hakobench build cat.json --glb cat.glb --bbmodel cat.bbmodel --render cat_4view.png --strict` and fix the JSON until there are 0 errors and 0 warnings. Show me the 4-view PNG at the end.
+
+What the agent does:
+
+1. Reads the compact specification (`hakobench spec`, about 600 words, with a valid example and every key) or the JSON Schema (`hakobench spec --schema`).
+2. Writes the model JSON and builds everything in one shot:
    ```sh
-   ./target/release/hakobench spec
-   # Or fetch JSON Schema:
-   ./target/release/hakobench spec --schema
-   ```
-2. Pipe or pass the generated JSON to export `.glb`, `.bbmodel`, and studio preview PNGs in one shot:
-   ```sh
-   cat model.json | ./target/release/hakobench build - \
+   hakobench build model.json \
      --glb out.glb \
      --bbmodel out.bbmodel \
      --render out_4view.png \
      --strip walk:4:out_walk_strip.png \
-     --preset pyxel \
      --strict
    ```
-3. *(Optional)* Bake a 2×2 orthographic turnaround sheet directly onto the low-poly geometry:
+3. Iterates in milliseconds on the **Zero-Vision JSON feedback** from `build` / `lint` / `inspect` (hidden or floating parts, low contrast, missing `expect_visible` parts), and looks at the PNGs only at the end.
+4. *(Optional)* Bakes a 2×2 orthographic turnaround sheet onto the model:
    ```sh
-   ./target/release/hakobench project turnaround_2x2.png examples/clockwork_owl.json \
-     --mode auto \
-     --atlas-size 1024 \
-     --glb clockwork_owl_proj.glb \
-     --bbmodel clockwork_owl_proj.bbmodel \
-     --render clockwork_owl_proj_4view.png
+   hakobench project turnaround_2x2.png model.json \
+     --mode auto --atlas-size 1024 \
+     --glb model_proj.glb --bbmodel model_proj.bbmodel --render model_proj_4view.png
    ```
-4. Let the agent iterate in milliseconds using `inspect` / `lint` **Zero-Vision JSON feedback** (occluded parts, low contrast, floating parts), and inspect the final 4-view / animation-strip PNGs once at the end.
+
+With a chat-only AI (no terminal), you can still paste the `spec` output into the chat, save the JSON it writes, run `build` yourself, and paste the result back.
 
 ---
 
@@ -121,7 +123,7 @@ maturin build --release
 * `examples/xmas_tree_lantern.json` — Beveled snow plinth, ornament tree & swinging hex lantern (with `glow_sway` animation)
 
 ```sh
-./target/release/hakobench build examples/santa_claus.json \
+hakobench build examples/santa_claus.json \
   --glb santa_claus.glb \
   --bbmodel santa_claus.bbmodel \
   --render santa_claus_4view.png \
