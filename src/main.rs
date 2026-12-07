@@ -5,6 +5,7 @@ mod analyze;
 mod bbmodel;
 mod codec;
 mod geom;
+mod gif;
 mod glb;
 mod input;
 mod math;
@@ -13,12 +14,15 @@ mod model;
 mod project;
 mod render;
 mod spec_cmd;
+mod sprite;
 mod uv_pack;
 
 use std::env;
 use std::fs;
 use std::io::{self, Read};
+use std::path::Path;
 use std::process;
+use std::time::Instant;
 
 use serde_json::{json, Value};
 
@@ -32,6 +36,10 @@ use crate::model::Model;
 use crate::project::{run_project, BakeMode, FitMode, ProjectMode, ProjectOptions, SideOrder};
 use crate::render::{render_anim_strip_png, render_views_png, OutlineMode, RenderOptions};
 use crate::spec_cmd::{compact_spec, json_schema};
+use crate::sprite::{
+    parse_hex_palette, render_sprite_sheet, AnimRequest, AtlasFormat, SpriteOptions,
+    SpriteOutline, SpritePalette, SpriteShade, SpriteViewPreset,
+};
 
 fn main() {
     if let Err(err) = run() {
@@ -56,6 +64,7 @@ fn run() -> Result<(), String> {
         "lint" => cmd_lint(&args[1..]),
         "match" => cmd_match(&args[1..]),
         "project" => cmd_project(&args[1..]),
+        "sprite" => cmd_sprite(&args[1..]),
         other => Err(format!(
             "unknown subcommand '{other}'. Run `hakobench --help` for usage."
         )),
@@ -86,6 +95,12 @@ USAGE:
                     [--tile 512] [--min-dot 0.25] [--bg-tol 28] [--side-order auto|lr|rl]
                     [--glb out.glb] [--bbmodel out.bbmodel] [--render out.png] [--atlas out_atlas.png]
                     [--views 4|6] [--size 768] [--outline auto|on|off]
+  hakobench sprite  <in.json|in.bbmodel|-> -o <out.png> [--cell 32|WxH] [--view front|side|topdown|iso]
+                    [--pitch deg] [--yaw deg] [--dirs 1|2|4|8] [--anim name [--frames 4] | --anims a:4,b:6]
+                    [--cols N] [--outline off|black|dark] [--inner-outline off|dark|black] [--shade smooth|toon|flat]
+                    [--ssaa 1|2] [--palette none|auto16|auto32|pyxel16|file.hex] [--bg transparent|#RRGGBB]
+                    [--pad N] [--fps N] [--atlas out-atlas.json | --no-atlas] [--atlas-format aseprite|autosprite]
+                    [--gif preview.gif [--gif-scale N]] [--preset pyxel]
 "
     );
 }
@@ -1025,6 +1040,424 @@ fn cmd_project(args: &[String]) -> Result<(), String> {
         "{}",
         serde_json::to_string_pretty(&summary)
             .map_err(|e| format!("failed to format project JSON: {e}"))?
+    );
+    Ok(())
+}
+
+fn parse_cell_size(val: &str) -> Result<(u32, u32), String> {
+    if let Some((a, b)) = val.split_once('x').or_else(|| val.split_once('X')) {
+        let w: u32 = a.parse().map_err(|_| format!("invalid --cell width '{a}'"))?;
+        let h: u32 = b.parse().map_err(|_| format!("invalid --cell height '{b}'"))?;
+        Ok((w, h))
+    } else {
+        let s: u32 = val.parse().map_err(|_| format!("invalid --cell '{val}'"))?;
+        Ok((s, s))
+    }
+}
+
+fn parse_hex_rgb_arg(val: &str) -> Result<[u8; 3], String> {
+    let hex = val.strip_prefix('#').unwrap_or(val);
+    if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(format!("invalid hex color '{val}' (expected #RRGGBB)"));
+    }
+    let r = u8::from_str_radix(&hex[0..2], 16).map_err(|e| e.to_string())?;
+    let g = u8::from_str_radix(&hex[2..4], 16).map_err(|e| e.to_string())?;
+    let b = u8::from_str_radix(&hex[4..6], 16).map_err(|e| e.to_string())?;
+    Ok([r, g, b])
+}
+
+fn default_atlas_path(png_out: &str) -> String {
+    let p = Path::new(png_out);
+    let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or("sprite");
+    let fname = format!("{stem}-atlas.json");
+    match p.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => dir.join(fname).to_string_lossy().into_owned(),
+        _ => fname,
+    }
+}
+
+fn cmd_sprite(args: &[String]) -> Result<(), String> {
+    let mut input: Option<String> = None;
+    let mut out_png: Option<String> = None;
+    let mut out_atlas: Option<String> = None;
+    let mut no_atlas = false;
+    let mut out_gif: Option<String> = None;
+    let mut opts = SpriteOptions::default();
+    let mut single_anim: Option<String> = None;
+    let mut single_frames: Option<u32> = None;
+    let mut multi_anims: Option<Vec<AnimRequest>> = None;
+    let mut explicit_palette = false;
+    let mut preset_pyxel = false;
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "-o" | "--out" => {
+                i += 1;
+                out_png = Some(
+                    args.get(i)
+                        .ok_or_else(|| "-o requires a PNG output path".to_string())?
+                        .clone(),
+                );
+            }
+            "--atlas" => {
+                i += 1;
+                out_atlas = Some(
+                    args.get(i)
+                        .ok_or_else(|| "--atlas requires a JSON output path".to_string())?
+                        .clone(),
+                );
+            }
+            "--no-atlas" => no_atlas = true,
+            "--gif" => {
+                i += 1;
+                out_gif = Some(
+                    args.get(i)
+                        .ok_or_else(|| "--gif requires a GIF output path".to_string())?
+                        .clone(),
+                );
+            }
+            "--gif-scale" => {
+                i += 1;
+                let val = args
+                    .get(i)
+                    .ok_or_else(|| "--gif-scale requires an integer 1..=8".to_string())?;
+                opts.gif_scale = Some(
+                    val.parse()
+                        .map_err(|_| format!("invalid --gif-scale '{val}'"))?,
+                );
+            }
+            "--cell" => {
+                i += 1;
+                let val = args
+                    .get(i)
+                    .ok_or_else(|| "--cell requires pixels (e.g. 32 or 32x48)".to_string())?;
+                let (w, h) = parse_cell_size(val)?;
+                opts.cell_w = w;
+                opts.cell_h = h;
+            }
+            "--view" => {
+                i += 1;
+                let val = args
+                    .get(i)
+                    .ok_or_else(|| "--view requires front|side|topdown|iso".to_string())?;
+                opts.view = match val.as_str() {
+                    "front" => SpriteViewPreset::Front,
+                    "side" => SpriteViewPreset::Side,
+                    "topdown" => SpriteViewPreset::TopDown,
+                    "iso" => SpriteViewPreset::Iso,
+                    other => {
+                        return Err(format!(
+                            "invalid --view '{other}' (expected front|side|topdown|iso)"
+                        ))
+                    }
+                };
+            }
+            "--pitch" => {
+                i += 1;
+                let val = args
+                    .get(i)
+                    .ok_or_else(|| "--pitch requires degrees".to_string())?;
+                opts.pitch_deg = Some(val.parse().map_err(|_| format!("invalid --pitch '{val}'"))?);
+            }
+            "--yaw" => {
+                i += 1;
+                let val = args
+                    .get(i)
+                    .ok_or_else(|| "--yaw requires degrees".to_string())?;
+                opts.yaw_deg = Some(val.parse().map_err(|_| format!("invalid --yaw '{val}'"))?);
+            }
+            "--dirs" => {
+                i += 1;
+                let val = args
+                    .get(i)
+                    .ok_or_else(|| "--dirs requires 1|2|4|8".to_string())?;
+                opts.dirs = val.parse().map_err(|_| format!("invalid --dirs '{val}'"))?;
+            }
+            "--anim" => {
+                i += 1;
+                single_anim = Some(
+                    args.get(i)
+                        .ok_or_else(|| "--anim requires an animation name".to_string())?
+                        .clone(),
+                );
+            }
+            "--frames" => {
+                i += 1;
+                let val = args
+                    .get(i)
+                    .ok_or_else(|| "--frames requires a positive integer".to_string())?;
+                single_frames = Some(
+                    val.parse()
+                        .map_err(|_| format!("invalid --frames '{val}'"))?,
+                );
+            }
+            "--anims" => {
+                i += 1;
+                let val = args
+                    .get(i)
+                    .ok_or_else(|| "--anims requires name:frames,...".to_string())?;
+                let mut list = Vec::new();
+                for part in val.split(',') {
+                    let trimmed = part.trim();
+                    if trimmed.is_empty() {
+                        continue;
+                    }
+                    let (name, count_s) = trimmed.split_once(':').ok_or_else(|| {
+                        format!("invalid --anims entry '{trimmed}' (expected name:frames)")
+                    })?;
+                    let frames: u32 = count_s
+                        .parse()
+                        .map_err(|_| format!("invalid frame count '{count_s}' in --anims"))?;
+                    list.push(AnimRequest {
+                        name: name.to_string(),
+                        frames,
+                    });
+                }
+                if list.is_empty() {
+                    return Err("--anims requires at least one name:frames entry".to_string());
+                }
+                multi_anims = Some(list);
+            }
+            "--cols" => {
+                i += 1;
+                let val = args
+                    .get(i)
+                    .ok_or_else(|| "--cols requires a positive integer".to_string())?;
+                let c: u32 = val.parse().map_err(|_| format!("invalid --cols '{val}'"))?;
+                if c == 0 {
+                    return Err("--cols must be >= 1".to_string());
+                }
+                opts.cols = Some(c);
+            }
+            "--outline" => {
+                i += 1;
+                let val = args
+                    .get(i)
+                    .ok_or_else(|| "--outline requires off|black|dark".to_string())?;
+                opts.outline = match val.as_str() {
+                    "off" => SpriteOutline::Off,
+                    "black" => SpriteOutline::Black,
+                    "dark" => SpriteOutline::Dark,
+                    other => {
+                        return Err(format!(
+                            "invalid --outline '{other}' (expected off|black|dark)"
+                        ))
+                    }
+                };
+            }
+            "--shade" => {
+                i += 1;
+                let val = args
+                    .get(i)
+                    .ok_or_else(|| "--shade requires smooth|toon|flat".to_string())?;
+                opts.shade = match val.as_str() {
+                    "smooth" => SpriteShade::Smooth,
+                    "toon" => SpriteShade::Toon,
+                    "flat" => SpriteShade::Flat,
+                    other => {
+                        return Err(format!(
+                            "invalid --shade '{other}' (expected smooth|toon|flat)"
+                        ))
+                    }
+                };
+            }
+            "--inner-outline" => {
+                i += 1;
+                let val = args
+                    .get(i)
+                    .ok_or_else(|| "--inner-outline requires off|dark|black".to_string())?;
+                opts.inner_outline = match val.as_str() {
+                    "off" => SpriteOutline::Off,
+                    "dark" => SpriteOutline::Dark,
+                    "black" => SpriteOutline::Black,
+                    other => {
+                        return Err(format!(
+                            "invalid --inner-outline '{other}' (expected off|dark|black)"
+                        ))
+                    }
+                };
+            }
+            "--ssaa" => {
+                i += 1;
+                let val = args
+                    .get(i)
+                    .ok_or_else(|| "--ssaa requires 1 or 2".to_string())?;
+                opts.ssaa = Some(val.parse().map_err(|_| format!("invalid --ssaa '{val}'"))?);
+            }
+            "--atlas-format" => {
+                i += 1;
+                let val = args
+                    .get(i)
+                    .ok_or_else(|| "--atlas-format requires aseprite|autosprite".to_string())?;
+                opts.atlas_format = match val.as_str() {
+                    "aseprite" => AtlasFormat::Aseprite,
+                    "autosprite" => AtlasFormat::AutoSprite,
+                    other => {
+                        return Err(format!(
+                            "invalid --atlas-format '{other}' (expected aseprite|autosprite)"
+                        ))
+                    }
+                };
+            }
+            "--palette" => {
+                i += 1;
+                let val = args.get(i).ok_or_else(|| {
+                    "--palette requires none|auto16|auto32|pyxel16|file.hex".to_string()
+                })?;
+                explicit_palette = true;
+                opts.palette = match val.as_str() {
+                    "none" => SpritePalette::None,
+                    "auto16" => SpritePalette::Auto16,
+                    "auto32" => SpritePalette::Auto32,
+                    "pyxel16" => SpritePalette::Pyxel16,
+                    path => {
+                        let text = fs::read_to_string(path)
+                            .map_err(|e| format!("failed to read palette '{path}': {e}"))?;
+                        SpritePalette::Custom(parse_hex_palette(&text)?)
+                    }
+                };
+            }
+            "--bg" => {
+                i += 1;
+                let val = args
+                    .get(i)
+                    .ok_or_else(|| "--bg requires transparent|#RRGGBB".to_string())?;
+                opts.bg = if val == "transparent" {
+                    None
+                } else {
+                    Some(parse_hex_rgb_arg(val)?)
+                };
+            }
+            "--pad" => {
+                i += 1;
+                let val = args
+                    .get(i)
+                    .ok_or_else(|| "--pad requires pixel count".to_string())?;
+                opts.pad = Some(val.parse().map_err(|_| format!("invalid --pad '{val}'"))?);
+            }
+            "--fps" => {
+                i += 1;
+                let val = args
+                    .get(i)
+                    .ok_or_else(|| "--fps requires a number".to_string())?;
+                opts.fps = Some(val.parse().map_err(|_| format!("invalid --fps '{val}'"))?);
+            }
+            "--preset" => {
+                i += 1;
+                let val = args
+                    .get(i)
+                    .ok_or_else(|| "--preset requires a name".to_string())?;
+                preset_pyxel = parse_preset_value(val)?;
+            }
+            "-h" | "--help" => {
+                print_usage();
+                return Ok(());
+            }
+            s if s.starts_with('-') && s != "-" => return Err(format!("unknown flag '{s}'")),
+            s => {
+                if input.is_none() {
+                    input = Some(s.to_string());
+                } else {
+                    return Err(format!("unexpected argument '{s}'"));
+                }
+            }
+        }
+        i += 1;
+    }
+
+    if single_anim.is_some() && multi_anims.is_some() {
+        return Err("cannot combine --anim and --anims".to_string());
+    }
+    if multi_anims.is_some() && single_frames.is_some() {
+        return Err("cannot combine --anims with --frames".to_string());
+    }
+    if single_frames.is_some() && single_anim.is_none() {
+        return Err("--frames requires --anim <name>".to_string());
+    }
+    if let Some(list) = multi_anims {
+        opts.anims = list;
+    } else if let Some(name) = single_anim {
+        opts.anims = vec![AnimRequest {
+            name,
+            frames: single_frames.unwrap_or(4),
+        }];
+    }
+    if preset_pyxel && !explicit_palette {
+        opts.palette = SpritePalette::Pyxel16;
+    }
+
+    let in_path = input.ok_or_else(|| "missing <in.json|in.bbmodel|->".to_string())?;
+    let png_path = out_png.ok_or_else(|| "sprite requires -o <out.png>".to_string())?;
+    if no_atlas && out_atlas.is_some() {
+        return Err("cannot combine --atlas and --no-atlas".to_string());
+    }
+
+    let t0 = Instant::now();
+    let model = load_model_auto(&in_path, preset_pyxel)?;
+    let png_basename = Path::new(&png_path)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("sprite.png")
+        .to_string();
+
+    let res = render_sprite_sheet(&model, &opts, out_gif.is_some(), &png_basename)?;
+
+    if let Some(parent) = Path::new(&png_path).parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("failed to create directory for '{png_path}': {e}"))?;
+        }
+    }
+    fs::write(&png_path, &res.png_bytes)
+        .map_err(|e| format!("failed to write sprite PNG '{png_path}': {e}"))?;
+
+    let written_atlas = if no_atlas {
+        None
+    } else {
+        let ap = out_atlas.unwrap_or_else(|| default_atlas_path(&png_path));
+        if let Some(parent) = Path::new(&ap).parent() {
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent)
+                    .map_err(|e| format!("failed to create directory for '{ap}': {e}"))?;
+            }
+        }
+        fs::write(&ap, res.atlas_text.as_bytes())
+            .map_err(|e| format!("failed to write atlas JSON '{ap}': {e}"))?;
+        Some(ap)
+    };
+
+    if let (Some(gp), Some(gbytes)) = (&out_gif, &res.gif_bytes) {
+        if let Some(parent) = Path::new(gp).parent() {
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent)
+                    .map_err(|e| format!("failed to create directory for '{gp}': {e}"))?;
+            }
+        }
+        fs::write(gp, gbytes)
+            .map_err(|e| format!("failed to write GIF '{gp}': {e}"))?;
+    }
+
+    let elapsed_ms = (t0.elapsed().as_secs_f64() * 100_000.0).round() / 100.0;
+    let summary = json!({
+        "png": png_path,
+        "atlas": written_atlas,
+        "atlas_format": opts.atlas_format.as_str(),
+        "gif": out_gif,
+        "size": [res.sheet_w, res.sheet_h],
+        "cell": [opts.cell_w, opts.cell_h],
+        "cols": res.cols,
+        "rows": res.rows,
+        "dirs": opts.dirs,
+        "frames": res.frame_count,
+        "ssaa": res.ssaa_used,
+        "unique_colors": res.unique_colors,
+        "ms": elapsed_ms,
+    });
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&summary)
+            .map_err(|e| format!("failed to format sprite JSON: {e}"))?
     );
     Ok(())
 }

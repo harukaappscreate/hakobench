@@ -6,7 +6,7 @@ UI・Electron・GPU を使わず、単体 CLI で完結する **AI エージェ�
 
 * **入力**：AI 向けの簡潔な宣言 JSON（Box-UV キューブ＋`strand` を含む 8 種のローポリ手続き形状、相対配置 `anchor`、左右対称 `mirror_x`、ボーンアニメ、`expect_visible` チェック）、`.bbmodel`、およびリファレンス画像／動画（`png`/`jpg`/`jpeg`/`mp4`・`match` / `project` サブコマンド）
 * **自動処理**：Box UV シェルフパッキング（2 の冪サイズ・1px 余白・UV 重複ゼロ）＋ PBR マテリアル統合（`metallic` / `roughness` / `emissive`）＋ 接触グラフ検査 ＋ **Zero-Vision 視覚診断**（6 視点 ID バッファによる隠蔽・埋没・色同化・正面必須チェック）＋ **マルチビュー UV 投影ベイク**（UV チャート自動展開＋2D シルエット位置合わせ＋Z バッファ重み付き合成）
-* **出力**：汎用 `.glb`（glTF 2.0・単色 PBR および線形補間 UV テクスチャ対応）・`.bbmodel` 5.0（`cube` / `mesh`＋面別 UV ラウンドトリップ対応）・Zero-GPU 多視点／アニメコマ送り PNG・シルエット＆色差比較シート・展開済み UV アトラス画像・空間＆視覚検査 JSON
+* **出力**：汎用 `.glb`（glTF 2.0・単色 PBR および線形補間 UV テクスチャ対応）・`.bbmodel` 5.0（`cube` / `mesh`＋面別 UV ラウンドトリップ対応）・Zero-GPU 多視点／アニメコマ送り PNG・シルエット＆色差比較シート・展開済み UV アトラス画像・汎用 2D スプライトシート＋Aseprite/AutoSprite 互換 JSON＋アニメーション GIF（`sprite`）・空間＆視覚検査 JSON
 * **完全オフライン・独立実装**：外部通信や他プロジェクトのコードは一切含みません
 
 > **互換表記について**：本ツールが出力・読み込みする `.bbmodel` / `.glb` はフォーマット互換の非公式独立実装であり、`hakobench` は Blockbench プロジェクトとは無関係です。
@@ -64,6 +64,8 @@ maturin build --release # wheel を単体で作る
 頼み方の例：
 
 > hakobench を使って、小さな黒猫のマスコットを作って。まず `hakobench spec` を読んで。モデルの JSON を書いたら `hakobench build cat.json --glb cat.glb --bbmodel cat.bbmodel --render cat_4view.png --strict` を実行して、エラーと警告が 0 になるまで JSON を直して。最後に 4 面図の PNG を見せて。
+>
+> （2D ゲーム用に、任意で）そのあと `hakobench sprite` で、32px・4 方向の歩きスプライトシートと GIF も作って。
 
 AI がすること：
 
@@ -84,6 +86,11 @@ AI がすること：
      --mode auto --atlas-size 1024 \
      --glb model_proj.glb --bbmodel model_proj.bbmodel --render model_proj_4view.png
    ```
+5. （任意）同じモデルから 2D ゲーム用のスプライトを書き出す（[`sprite`](#2d-スプライトシートアニメーション-gif-出力sprite)）：
+   ```sh
+   hakobench sprite model.json --anim walk --frames 4 --dirs 4 --cell 32 \
+     --shade toon -o model_walk.png --gif model_walk.gif
+   ```
 
 チャットだけの AI（ターミナルを使えない AI）でも、`spec` の出力をチャットに貼り、AI が書いた JSON を保存して自分で `build` を実行し、結果を貼り返す、という形で使えます。
 
@@ -101,6 +108,22 @@ AI がすること：
 | `hakobench lint <in.json\|in.bbmodel> [--preset pyxel] [--strict]` | 宙浮き・めり込み・隠蔽・色同化・必須パーツ可視・UV 整合・任意プリセット適合を検査 |
 | `hakobench match <media.(png\|jpg\|jpeg\|mp4\|mov\|webm)> [<in.json\|in.bbmodel>] ...` | リファレンス画像／動画のパレット・輪郭抽出、または 4 面図／ターンテーブル動画とのシルエット IoU・色差比較を実行（`--sheet` / `--diff` で比較画像、動画は `ffmpeg` 連携） |
 | `hakobench project <media.(png\|jpg\|jpeg)> <in.json\|in.bbmodel> ...` | 正面・背面・4 面図画像から自動展開 UV アトラスへテクスチャ投影ベイクを実行（`--mode` / `--bake` / `--align` / `--erode` / `--atlas-size` / `--exclude-parts` / `--occluder-pad` / `--color-guard`） |
+| `hakobench sprite <in.json\|in.bbmodel\|-> -o <out.png> ...` | 1/2/4/8 方向の 2D スプライトシート（`--cell` / `--view` / `--shade` / `--outline` / `--inner-outline` / `--ssaa` / `--palette`）＋ Aseprite / AutoSprite JSON ＋確認用アニメ `--gif` を生成 |
+
+### 2D スプライトシート＆アニメーション GIF 出力（`sprite`）
+
+AI が 3D 造形とボーンアニメを直接作ったうえで、`sprite` により複数方向（`1`/`2`/`4`/`8`）や複数アニメ（`--anims`）の 2D スプライトシートを数ミリ秒で一括焼き出しできます（キャラの頭身や服装がフレーム間でブレず、とくにゲーム実寸の `32`〜`96` px で効果を発揮します。セル指定は `8`〜`512` px 対応）。
+
+```sh
+hakobench sprite examples/santa_claus.json \
+  --anim walk --frames 4 --view topdown --dirs 4 \
+  --cell 32 --shade toon --outline dark --inner-outline dark \
+  -o santa_4dir.png --gif santa_4dir.gif
+```
+
+* **足元固定の正射影フレーミング**：全コマ・全方向で共通スケール＆接地揃えを行い、歩行時の上下ブレを防止。
+* **2×2 カバレッジ SSAA**：`128` px 以下では既定で `--ssaa 2` が有効になり、2 値透過のまま細い剣や尻尾・紐が点線に途切れるのを防止。
+* **出力**：Aseprite JSON array 形式（既定・`duration` ミリ秒＆`frameTags` 付き）または AutoSprite 互換 JSON（`--atlas-format autosprite`）と、依存ゼロで生成する無限ループの確認用アニメ `--gif` に対応。
 
 ---
 

@@ -64,6 +64,8 @@ Commands:
   hakobench convert <in.bbmodel> -o <out.glb> [--preset pyxel]
   hakobench match <media.(png|jpg|jpeg|mp4|mov|webm)> [<in.json|in.bbmodel>] [--layout auto|2x2|single] [--frames N] [--times t0,t1,t2,t3] [--sheet out.png] [--diff out.png] [--preset pyxel]
   hakobench project <media.(png|jpg|jpeg)> <in.json|in.bbmodel> [--mode auto|front|front-back|4view] [--bake atlas|direct] [--fit bbox|height] [--align on|off] [--erode 2] [--atlas-size 1024] [--parts a,b] [--exclude-parts a,b] [--occluder-pad 0] [--color-guard 0] [--guard-exempt a,b] [--glb out.glb] [--bbmodel out.bbmodel] [--render out.png] [--atlas out_atlas.png]
+  hakobench sprite  <in.json|in.bbmodel|-> -o <out.png> [--cell 32|WxH] [--view front|side|topdown|iso] [--dirs 1|2|4|8] [--anim name [--frames 4] | --anims a:4,b:6] [--cols N] [--outline off|black|dark] [--inner-outline off|dark|black] [--shade smooth|toon|flat] [--ssaa 1|2] [--palette none|auto16|auto32|pyxel16|file.hex] [--bg transparent|#RRGGBB] [--atlas-format aseprite|autosprite] [--gif preview.gif]
+  sprite notes: best for 32-96 px game sprites; `--ssaa 2` is the default for cells <= 128 px (keeps thin swords/tails connected); atlas JSON defaults to Aseprite array (`duration` in ms, `frameTags`).
 "##
 }
 

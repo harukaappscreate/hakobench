@@ -95,18 +95,18 @@ impl Default for RenderOptions {
     }
 }
 
-enum TriSource {
+pub(crate) enum TriSource {
     Tex(Option<usize>),
     Mat(usize),
 }
 
-struct Tri {
-    p: [Vec3; 3],
-    n: [Vec3; 3],
-    uv: [[f64; 2]; 3],
-    source: TriSource,
-    double_sided: bool,
-    part_id: u32,
+pub(crate) struct Tri {
+    pub(crate) p: [Vec3; 3],
+    pub(crate) n: [Vec3; 3],
+    pub(crate) uv: [[f64; 2]; 3],
+    pub(crate) source: TriSource,
+    pub(crate) double_sided: bool,
+    pub(crate) part_id: u32,
 }
 
 struct ViewSpec {
@@ -325,7 +325,7 @@ pub fn render_cardinal_match_views(model: &Model, tile_size: u32) -> [MatchRende
     })
 }
 
-fn collect_triangles(model: &Model, cube_worlds: &[Mat4], mesh_worlds: &[Mat4]) -> Vec<Tri> {
+pub(crate) fn collect_triangles(model: &Model, cube_worlds: &[Mat4], mesh_worlds: &[Mat4]) -> Vec<Tri> {
     let mut tris = Vec::new();
     let mut next_part_id: u32 = 1;
 
@@ -1299,11 +1299,11 @@ fn draw_thick_line(
 }
 
 #[inline]
-fn edge_fn(ax: f64, ay: f64, bx: f64, by: f64, px: f64, py: f64) -> f64 {
+pub(crate) fn edge_fn(ax: f64, ay: f64, bx: f64, by: f64, px: f64, py: f64) -> f64 {
     (px - ax) * (by - ay) - (py - ay) * (bx - ax)
 }
 
-fn sample_texture(model: &Model, tex_idx: Option<usize>, u: f64, v: f64) -> [u8; 4] {
+pub(crate) fn sample_texture(model: &Model, tex_idx: Option<usize>, u: f64, v: f64) -> [u8; 4] {
     let Some(ti) = tex_idx else {
         return [205, 210, 218, 255];
     };

@@ -6,7 +6,7 @@ A single-binary, **agent-first headless 3D (box + low-poly) modeler, rigid anima
 
 * **Input**: Compact declarative JSON (`Box-UV` cubes + 8 procedural low-poly shapes including `strand`, relative `anchor` placement, `mirror_x` symmetry, bone animations, and `expect_visible` checks), `.bbmodel`, or reference images/videos (`png`/`jpg`/`jpeg`/`mp4`) via `match` and `project`
 * **Automatic pipeline**: Shelf-packed Box UV atlases (power-of-two size, 1px padding, zero overlap) + PBR material merging (`metallic` / `roughness` / `emissive`) + contact-graph connectivity check + **Zero-Vision Visual Diagnostics** (6-view ID-buffer occlusion, burial, adjacent contrast, and front-visibility checks) + **Multi-View UV Projection Baking** (auto-unwrapped UV charts + 2D silhouette registration + Z-buffered blending)
-* **Output**: Standard engine-agnostic `.glb` (glTF 2.0, textured & untextured PBR), `.bbmodel` 5.0 (mixed `cube` / `mesh` + per-face UV roundtrip support), Zero-GPU multi-view / animation-strip PNGs, silhouette/color diff sheets, projected UV atlases, and spatial + visual diagnostic JSON
+* **Output**: Standard engine-agnostic `.glb` (glTF 2.0, textured & untextured PBR), `.bbmodel` 5.0 (mixed `cube` / `mesh` + per-face UV roundtrip support), Zero-GPU multi-view / animation-strip PNGs, silhouette/color diff sheets, projected UV atlases, engine-agnostic 2D sprite sheets + Aseprite/AutoSprite JSON atlases + animated GIF previews (`sprite`), and spatial + visual diagnostic JSON
 * **Offline & clean-room**: Zero network calls and zero code copied from any third-party modeling software
 
 > **Format compatibility note**: `.bbmodel` and `.glb` import/export are independent format-compatible implementations; `hakobench` is not affiliated with the Blockbench project.
@@ -64,6 +64,8 @@ maturin build --release # standalone wheel
 Example request to an agent:
 
 > Use hakobench to make a small black cat mascot. First run `hakobench spec` and read it. Write the model JSON, then run `hakobench build cat.json --glb cat.glb --bbmodel cat.bbmodel --render cat_4view.png --strict` and fix the JSON until there are 0 errors and 0 warnings. Show me the 4-view PNG at the end.
+>
+> *(Optional, for 2D games)* Then also make a 32 px, 4-direction walk sprite sheet and a GIF preview with `hakobench sprite`.
 
 What the agent does:
 
@@ -84,6 +86,11 @@ What the agent does:
      --mode auto --atlas-size 1024 \
      --glb model_proj.glb --bbmodel model_proj.bbmodel --render model_proj_4view.png
    ```
+5. *(Optional)* Bakes 2D game sprites from the same model (see [`sprite`](#2d-sprite-sheet--animated-gif-export-sprite)):
+   ```sh
+   hakobench sprite model.json --anim walk --frames 4 --dirs 4 --cell 32 \
+     --shade toon -o model_walk.png --gif model_walk.gif
+   ```
 
 With a chat-only AI (no terminal), you can still paste the `spec` output into the chat, save the JSON it writes, run `build` yourself, and paste the result back.
 
@@ -101,6 +108,22 @@ With a chat-only AI (no terminal), you can still paste the `spec` output into th
 | `hakobench lint <in.json\|in.bbmodel> [--preset pyxel] [--strict]` | Check connectivity, penetration, occlusion, contrast, UV integrity, and optional preset limits |
 | `hakobench match <media.(png\|jpg\|jpeg\|mp4\|mov\|webm)> [<in.json\|in.bbmodel>] ...` | Inspect reference palettes/silhouettes or score a model against 2x2 sheets & turntable videos (`--sheet` / `--diff`, `ffmpeg` required for videos) |
 | `hakobench project <media.(png\|jpg\|jpeg)> <in.json\|in.bbmodel> ...` | Project front / back / 4-view reference images onto auto-unwrapped mesh UV atlases (`--mode`, `--bake`, `--align`, `--erode`, `--atlas-size`, `--exclude-parts`, `--occluder-pad`, `--color-guard`) |
+| `hakobench sprite <in.json\|in.bbmodel\|-> -o <out.png> ...` | Render consistent 1/2/4/8-direction 2D sprite sheets (`--cell`, `--view`, `--shade`, `--outline`, `--inner-outline`, `--ssaa`, `--palette`) + Aseprite/AutoSprite atlas JSON + optional animated `--gif` |
+
+### 2D Sprite Sheet & Animated GIF Export (`sprite`)
+
+Because `hakobench` authors the 3D geometry and bone animations directly, the `sprite` subcommand lets you bake matching 2D sprite sheets across multiple directions (`1`/`2`/`4`/`8`) and animations (`--anims`) in milliseconds without proportions or outfits drifting between frames (best suited for `32`–`96` px game sprites; cells `8`–`512` px are supported):
+
+```sh
+hakobench sprite examples/santa_claus.json \
+  --anim walk --frames 4 --view topdown --dirs 4 \
+  --cell 32 --shade toon --outline dark --inner-outline dark \
+  -o santa_4dir.png --gif santa_4dir.gif
+```
+
+* Ground-locked orthographic framing keeps feet aligned across every direction and frame.
+* Auto `2×2` coverage SSAA (`--ssaa 2` default for `<= 128` px) prevents thin weapons, tails, or straps from breaking into dashed pixels while keeping crisp binary transparency.
+* Outputs Aseprite JSON array (`--atlas-format aseprite`, default, with millisecond `duration` and `frameTags`) or AutoSprite-compatible JSON (`--atlas-format autosprite`), plus an infinite-looping animated `--gif` preview with zero external dependencies.
 
 ---
 
