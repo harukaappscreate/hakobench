@@ -69,7 +69,7 @@ Example request to an agent:
 
 What the agent does:
 
-1. Reads the compact specification (`hakobench spec`, about 600 words, with a valid example and every key) or the JSON Schema (`hakobench spec --schema`).
+1. Reads the compact specification (`hakobench spec`, about 700 words, with a valid example and every key) or the JSON Schema (`hakobench spec --schema`).
 2. Writes the model JSON and builds everything in one shot:
    ```sh
    hakobench build model.json \

@@ -69,7 +69,7 @@ maturin build --release # wheel を単体で作る
 
 AI がすること：
 
-1. 短い仕様（`hakobench spec`。約 600 語で、そのまま動く見本と全部のキーの説明つき）か、JSON Schema（`hakobench spec --schema`）を読む
+1. 短い仕様（`hakobench spec`。約 700 語で、そのまま動く見本と全部のキーの説明つき）か、JSON Schema（`hakobench spec --schema`）を読む
 2. JSON を書いて、まとめて書き出す：
    ```sh
    hakobench build model.json \

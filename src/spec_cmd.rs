@@ -50,7 +50,8 @@ Shapes (`parts` or `cubes`):
 - tube: `points: [[x,y,z],...]`, `r` or `radii:[...]`, `seg`, `caps`.
 - strand: flat crescent/diamond ribbon/hair lock; `points: [[x,y,z],...]`, `widths`/`w`, optional `thickness`/`t`, `twist`, `orient_center: [cx,cy,cz]`, `cross: crescent|diamond`, `subdiv: 1..4`, `caps`.
 Limits: `seg` <= 256, `rings` <= 128, `tube_seg` <= 128, 200k triangles per part, 1M low-poly triangles per model.
-Options: `smooth: true|false`, `scale: [sx,sy,sz]`, `anchor: {above|below|front|back|left|right, gap, offset}`, `mirror_x: "name"`.
+Options: `smooth: true|false`, `scale: [sx,sy,sz]`, `anchor: {above|below|front|back|left|right, gap, offset}`, `mirror_x: "copy_name"`.
+- `mirror_x` goes on ONE fully defined part and ALSO makes its X-mirrored copy named "copy_name" (e.g. on `eye_r`: `"mirror_x": "eye_l"`, and write no `eye_l` entry). It never copies from another part. In a group whose pivot x is not 0, the value names the mirrored group (made if missing) and the copy is named `copy_name_box` / `copy_name_mesh`.
 
 Zero-Vision Diagnostics:
 - `lint` detects `hidden_part`, `mostly_buried`, `low_contrast_adjacent`, `pyxel_color_collision`, and fails on occluded `expect_visible`.
@@ -186,7 +187,7 @@ pub fn json_schema() -> Value {
                     "scale": vec3.clone(),
                     "inflate": { "type": "number" },
                     "smooth": { "type": "boolean" },
-                    "mirror_x": { "type": "string" },
+                    "mirror_x": { "type": "string", "description": "Name of the X-mirrored copy to generate FROM this part (define one side only; do not add an entry for the copy). In a group with pivot x != 0 it names the mirrored group and the copy is <value>_box / <value>_mesh." },
                     "anchor": {
                         "type": "object",
                         "properties": {

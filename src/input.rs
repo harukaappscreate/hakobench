@@ -207,11 +207,13 @@ pub fn parse_ai_json(json_str: &str, preset_pyxel: bool) -> Result<Model, String
     let mut pending_meshes: Vec<PendingMesh> = Vec::new();
     let mut materials: Vec<MaterialSpec> = Vec::new();
     let mut mat_cache: HashMap<String, usize> = HashMap::new();
+    let explicit_part_names: HashSet<&str> = all_parts.iter().map(|p| p.name.as_str()).collect();
 
     for rc in all_parts {
         if rc.name.is_empty() {
             return Err("part name cannot be empty".to_string());
         }
+        check_mirror_x_direction(rc, &explicit_part_names)?;
         if let Some(ref gname) = rc.group {
             if !group_name_to_idx.contains_key(gname) {
                 return Err(format!(
@@ -225,7 +227,8 @@ pub fn parse_ai_json(json_str: &str, preset_pyxel: bool) -> Result<Model, String
         let color_ref = rc.material.as_deref().or(rc.color.as_deref());
 
         if shape == "cube" && rc.bevel <= 1e-5 {
-            let (from, to) = resolve_cube_bounds(rc, &resolved_bounds)?;
+            let (from, to) =
+                resolve_cube_bounds(rc, &resolved_bounds).map_err(|e| add_mirror_hint(e, rc))?;
             resolved_bounds.insert(rc.name.clone(), (from, to));
 
             let origin = rc.pivot.unwrap_or([
@@ -289,7 +292,8 @@ pub fn parse_ai_json(json_str: &str, preset_pyxel: bool) -> Result<Model, String
             }
         } else {
             // Procedural low-poly shape (cylinder, cone, sphere, capsule, torus, lathe, tube, bevel cube)
-            let mut raw_mesh = build_procedural_raw(shape, rc, &resolved_bounds)?;
+            let mut raw_mesh =
+                build_procedural_raw(shape, rc, &resolved_bounds).map_err(|e| add_mirror_hint(e, rc))?;
             if raw_mesh.tris.len() > MAX_PART_TRIANGLES {
                 return Err(format!(
                     "part '{}' has {} triangles (max {MAX_PART_TRIANGLES}); lower 'seg'/'rings' or split the part",
@@ -787,6 +791,53 @@ fn build_procedural_raw(
             "part '{}' has unknown shape '{other}' (expected cube/cylinder/cone/sphere/capsule/torus/lathe/tube/strand)",
             rc.name
         )),
+    }
+}
+
+/// `mirror_x: "copy"` makes an X-mirrored copy named "copy" FROM the part it is on.
+/// Reject the two common mistakes: the reversed "inherit from" form, and writing the
+/// copy by hand as well (which would create two parts with the same name).
+fn check_mirror_x_direction(rc: &AiPart, explicit_part_names: &HashSet<&str>) -> Result<(), String> {
+    let Some(ref copy) = rc.mirror_x else {
+        return Ok(());
+    };
+    if copy == &rc.name {
+        return Err(format!(
+            "part '{name}' has mirror_x: \"{copy}\" (its own name). mirror_x names the NEW mirrored copy, e.g. put \"mirror_x\": \"{name}_mirror\" or a left/right name on '{name}'",
+            name = rc.name
+        ));
+    }
+    if !explicit_part_names.contains(copy.as_str()) {
+        return Ok(());
+    }
+    if part_has_placement(rc) {
+        Err(format!(
+            "part '{name}' has mirror_x: \"{copy}\", but '{copy}' is also written as its own part, so there would be two '{copy}'. mirror_x already makes the copy: remove the '{copy}' entry (or remove mirror_x from '{name}')",
+            name = rc.name
+        ))
+    } else {
+        Err(format!(
+            "part '{name}' has no geometry and mirror_x: \"{copy}\". mirror_x works the other way: it makes a mirrored copy FROM the part it is on. Fix: remove the '{name}' entry and add \"mirror_x\": \"{name}\" to '{copy}'",
+            name = rc.name
+        ))
+    }
+}
+
+fn part_has_placement(rc: &AiPart) -> bool {
+    rc.from.is_some()
+        || rc.to.is_some()
+        || rc.size.is_some()
+        || rc.pos.is_some()
+        || rc.points.is_some()
+        || rc.anchor.is_some()
+}
+
+fn add_mirror_hint(err: String, rc: &AiPart) -> String {
+    match rc.mirror_x {
+        Some(ref copy) if !part_has_placement(rc) => format!(
+            "{err} (note: mirror_x makes the mirrored copy \"{copy}\" FROM this part, so define the geometry here; it does not copy from another part)"
+        ),
+        _ => err,
     }
 }
 
@@ -1402,6 +1453,44 @@ mod tests {
         assert_eq!(model.cubes[1].parent_group, Some(0));
         assert_eq!(model.meshes.len(), 2);
         assert_eq!(model.meshes[1].parent_group, Some(2));
+    }
+
+    #[test]
+    fn test_mirror_x_wrong_direction_and_duplicate_are_explained() {
+        let base = |parts: &str| {
+            format!(r##"{{ "name": "m", "palette": {{ "d": "#222222" }}, "parts": [{parts}] }}"##)
+        };
+        // Reversed ("inherit from") form: the error must say how to fix it.
+        let inherit = base(
+            r#"{ "name": "eye_r", "from": [0.75, 7.6, -4.78], "size": [0.45, 0.45, 0.18], "color": "d" },
+               { "name": "eye_l", "mirror_x": "eye_r", "color": "d" }"#,
+        );
+        let e = parse_ai_json(&inherit, false).unwrap_err();
+        assert!(e.contains("works the other way") && e.contains("add \"mirror_x\": \"eye_l\" to 'eye_r'"), "{e}");
+        // Same mistake with a non-cube shape.
+        let inherit_sphere = base(
+            r#"{ "name": "eye_r", "shape": "sphere", "pos": [1, 7, -4], "r": 0.3, "color": "d" },
+               { "name": "eye_l", "shape": "sphere", "mirror_x": "eye_r", "color": "d" }"#,
+        );
+        assert!(parse_ai_json(&inherit_sphere, false).unwrap_err().contains("works the other way"));
+        // Copy written by hand as well: would create two 'eye_l'.
+        let both = base(
+            r#"{ "name": "eye_r", "from": [0.75, 7.6, -4.78], "size": [0.45, 0.45, 0.18], "color": "d", "mirror_x": "eye_l" },
+               { "name": "eye_l", "from": [-1.2, 7.6, -4.78], "size": [0.45, 0.45, 0.18], "color": "d" }"#,
+        );
+        let e = parse_ai_json(&both, false).unwrap_err();
+        assert!(e.contains("two 'eye_l'"), "{e}");
+        // mirror_x naming the part itself.
+        let own = base(r#"{ "name": "eye_r", "from": [1, 7, -4], "size": [0.4, 0.4, 0.2], "color": "d", "mirror_x": "eye_r" }"#);
+        assert!(parse_ai_json(&own, false).unwrap_err().contains("its own name"));
+        // Geometry-less part whose mirror target is not a part: plain error gets a note.
+        let typo = base(r#"{ "name": "eye_l", "mirror_x": "eye_x", "color": "d" }"#);
+        let e = parse_ai_json(&typo, false).unwrap_err();
+        assert!(e.contains("must specify") && e.contains("FROM this part"), "{e}");
+        // Correct form still works: one side written, copy generated.
+        let ok = base(r#"{ "name": "eye_r", "from": [0.75, 7.6, -4.78], "size": [0.45, 0.45, 0.18], "color": "d", "mirror_x": "eye_l" }"#);
+        let m = parse_ai_json(&ok, false).unwrap();
+        assert_eq!(m.cubes.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["eye_r", "eye_l"]);
     }
 
     #[test]
