@@ -12,7 +12,7 @@ use crate::geom::{
 };
 use crate::model::{
     AnimChannel, AnimInterp, AnimLoop, AnimTrack, Animation, Cube, ExpectVisible, Face, FaceDir,
-    Group, Keyframe, MaterialSpec, MeshPart, Model,
+    Group, InputNote, Keyframe, MaterialSpec, MeshPart, Model,
 };
 use crate::uv_pack::{pack_and_render_atlas, FacePaint};
 
@@ -208,6 +208,7 @@ pub fn parse_ai_json(json_str: &str, preset_pyxel: bool) -> Result<Model, String
     let mut materials: Vec<MaterialSpec> = Vec::new();
     let mut mat_cache: HashMap<String, usize> = HashMap::new();
     let explicit_part_names: HashSet<&str> = all_parts.iter().map(|p| p.name.as_str()).collect();
+    let mut input_notes: Vec<InputNote> = Vec::new();
 
     for rc in all_parts {
         if rc.name.is_empty() {
@@ -225,6 +226,24 @@ pub fn parse_ai_json(json_str: &str, preset_pyxel: bool) -> Result<Model, String
 
         let shape = rc.shape.as_deref().unwrap_or("cube");
         let color_ref = rc.material.as_deref().or(rc.color.as_deref());
+        if !rc.faces.is_empty() && !(shape == "cube" && rc.bevel <= 1e-5) {
+            let reason = if shape == "cube" {
+                format!("bevel={}", rc.bevel)
+            } else {
+                format!("shape='{shape}'")
+            };
+            input_notes.push(InputNote {
+                code: "faces_ignored".to_string(),
+                message: format!(
+                    "faces on '{}' are ignored because {reason}; only plain cubes (bevel: 0) can be painted",
+                    rc.name
+                ),
+                hint: format!(
+                    "set bevel: 0 on '{}', or paint a thin plain cube placed on its surface",
+                    rc.name
+                ),
+            });
+        }
 
         if shape == "cube" && rc.bevel <= 1e-5 {
             let (from, to) =
@@ -546,6 +565,7 @@ pub fn parse_ai_json(json_str: &str, preset_pyxel: bool) -> Result<Model, String
         textures,
         animations,
         expect_visible,
+        input_notes,
     })
 }
 

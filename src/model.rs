@@ -218,6 +218,15 @@ pub struct ExpectVisible {
     pub any: Vec<String>,
 }
 
+/// A problem noticed while reading the input that `lint` should report as a warning
+/// (for example, settings that are silently ignored).
+#[derive(Debug, Clone, Default)]
+pub struct InputNote {
+    pub code: String,
+    pub message: String,
+    pub hint: String,
+}
+
 /// Complete scene model.
 #[derive(Debug, Clone)]
 pub struct Model {
@@ -230,6 +239,8 @@ pub struct Model {
     pub textures: Vec<Texture>,
     pub animations: Vec<Animation>,
     pub expect_visible: ExpectVisible,
+    /// Input-time notes surfaced by `lint` as warnings.
+    pub input_notes: Vec<InputNote>,
 }
 
 impl Model {

@@ -38,6 +38,9 @@ Keys (positions and sizes in units; angles in degrees):
 - where a part goes: cube `from` + `size` (or `from` + `to`); cylinder/cone/capsule/lathe `pos` = bottom center; sphere/torus `pos` = center (torus lies flat around +Y); tube/strand `points` are absolute; any shape can use `anchor` instead.
 - group: `name`, `parent` (group name), `pivot`, `rot`. Animation tracks are keyed by group name.
 - faces (plain cube, `bevel: 0`): keys `north` (front), `south`, `east`, `west`, `up`, `down`. Value = palette key, `"none"`/null (hidden), or `{ "fill": key, "dots": [[x,y,key],...], "grid": ["ab.", ...], "legend": { "a": key }, "hide": false }` (`.` or space = no paint).
+- face paint direction: every face reads correctly when seen from outside: `grid` row 0 = top, column 0 = left (north/south/east/west seen from that side; `up` seen from above with the north edge at the top; `down` seen from below with the south edge at the top). A `mirror_x` copy gets mirrored paint (text reads backwards): paint signs on both sides instead. Face resolution = the `grid` size (any size; use it for text); without `grid`, `dots` fit the face size in units (1 px per unit). `faces` on a beveled cube or another shape are ignored (`lint` warns `faces_ignored`).
+- see-through: a color with alpha (`#rrggbbaa`, e.g. glass `#aaddff55`) is exported as glTF `BLEND` and does not hide parts behind it in `lint` (`render`/`sprite` previews draw it opaque).
+- ground: y = 0 is the floor. `lint` counts parts resting on it as connected and warns `below_ground` if anything is lower. Big scenes: when faces would overflow a 1024 px atlas, unpainted faces share one small swatch per color automatically.
 - animation: `length` (sec), `loop`: `loop` | `hold` | `once` (default), `interp`: `linear` (default) | `step` | `catmullrom` (also per track), `snapping` (fps, default 24); each track has optional `pos` / `rot` / `scale` lists of `[time, [x,y,z]]`.
 
 Shapes (`parts` or `cubes`):

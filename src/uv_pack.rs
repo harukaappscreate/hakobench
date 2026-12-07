@@ -59,32 +59,21 @@ pub fn pack_and_render_atlas(
     });
 
     let mut chosen_size: Option<(u32, Vec<PackedRect>)> = None;
-    for &size in &[16u32, 32, 64, 128, 256, 512, 1024] {
+    for &size in &ATLAS_SIZES {
         if let Some(rects) = try_shelf_pack(faces, &order, size) {
             chosen_size = Some((size, rects));
             break;
         }
     }
 
-    let (size, rects) = chosen_size.ok_or_else(|| {
-        "auto UV packing failed: faces exceed 1024x1024 atlas capacity".to_string()
-    })?;
-
-    let mut canvas = vec![0u8; (size as usize) * (size as usize) * 4];
-    for (face, rect) in faces.iter().zip(rects.iter()) {
-        let fill = maybe_quantize(face.fill, preset_pyxel);
-        for dy in 0..rect.h {
-            for dx in 0..rect.w {
-                set_px(&mut canvas, size, rect.x + dx, rect.y + dy, fill);
-            }
+    let (size, rects, canvas) = match chosen_size {
+        Some((size, rects)) => {
+            let canvas = render_faces(faces, &rects, size, preset_pyxel);
+            (size, rects, canvas)
         }
-        for &(px, py, col) in &face.pixels {
-            if px < rect.w && py < rect.h {
-                let qcol = maybe_quantize(col, preset_pyxel);
-                set_px(&mut canvas, size, rect.x + px, rect.y + py, qcol);
-            }
-        }
-    }
+        // Too many faces for one atlas: let unpainted faces share one small swatch per color.
+        None => pack_with_shared_swatches(faces, preset_pyxel)?,
+    };
 
     let png_bytes = encode_png(size, size, &canvas)?;
     Ok((
@@ -104,6 +93,99 @@ pub fn pack_and_render_atlas(
         },
         rects,
     ))
+}
+
+/// Atlas sizes tried in order (pixels, square).
+const ATLAS_SIZES: [u32; 7] = [16, 32, 64, 128, 256, 512, 1024];
+
+/// Paints every face rectangle (fill, then its pixels) into a new `size` x `size` canvas.
+fn render_faces(faces: &[FacePaint], rects: &[PackedRect], size: u32, preset_pyxel: bool) -> Vec<u8> {
+    let mut canvas = vec![0u8; (size as usize) * (size as usize) * 4];
+    for (face, rect) in faces.iter().zip(rects.iter()) {
+        let fill = maybe_quantize(face.fill, preset_pyxel);
+        for dy in 0..rect.h {
+            for dx in 0..rect.w {
+                set_px(&mut canvas, size, rect.x + dx, rect.y + dy, fill);
+            }
+        }
+        for &(px, py, col) in &face.pixels {
+            if px < rect.w && py < rect.h {
+                let qcol = maybe_quantize(col, preset_pyxel);
+                set_px(&mut canvas, size, rect.x + px, rect.y + py, qcol);
+            }
+        }
+    }
+    canvas
+}
+
+/// Fallback packing for big scenes: faces without painted pixels are drawn from a shared
+/// 3x3 swatch of their fill color (their UV covers only the swatch's center texel, so
+/// sampling never reaches a neighbor). Painted faces keep their own rectangles.
+fn pack_with_shared_swatches(
+    faces: &[FacePaint],
+    preset_pyxel: bool,
+) -> Result<(u32, Vec<PackedRect>, Vec<u8>), String> {
+    let mut items: Vec<FacePaint> = Vec::new();
+    let mut item_of_face: Vec<(usize, bool)> = Vec::with_capacity(faces.len());
+    let mut swatch_of_color: std::collections::HashMap<[u8; 4], usize> =
+        std::collections::HashMap::new();
+    for face in faces {
+        if face.pixels.is_empty() {
+            let idx = *swatch_of_color.entry(face.fill).or_insert_with(|| {
+                items.push(FacePaint {
+                    width: 3,
+                    height: 3,
+                    fill: face.fill,
+                    pixels: Vec::new(),
+                });
+                items.len() - 1
+            });
+            item_of_face.push((idx, true));
+        } else {
+            items.push(face.clone());
+            item_of_face.push((items.len() - 1, false));
+        }
+    }
+
+    let mut order: Vec<usize> = (0..items.len()).collect();
+    order.sort_by(|&a, &b| {
+        items[b]
+            .height
+            .cmp(&items[a].height)
+            .then_with(|| items[b].width.cmp(&items[a].width))
+            .then_with(|| a.cmp(&b))
+    });
+    let packed = ATLAS_SIZES
+        .iter()
+        .find_map(|&size| try_shelf_pack(&items, &order, size).map(|r| (size, r)));
+    let Some((size, item_rects)) = packed else {
+        let painted: Vec<&FacePaint> = faces.iter().filter(|f| !f.pixels.is_empty()).collect();
+        let painted_px: u64 = painted.iter().map(|f| f.width as u64 * f.height as u64).sum();
+        return Err(format!(
+            "auto UV packing failed: {} painted faces ({} px) do not fit a 1024x1024 atlas; use smaller 'grid'/'dots' sizes or split the scene",
+            painted.len(),
+            painted_px
+        ));
+    };
+
+    let canvas = render_faces(&items, &item_rects, size, preset_pyxel);
+    let rects = item_of_face
+        .iter()
+        .map(|&(idx, swatch)| {
+            let r = item_rects[idx];
+            if swatch {
+                PackedRect {
+                    x: r.x + 1,
+                    y: r.y + 1,
+                    w: 1,
+                    h: 1,
+                }
+            } else {
+                r
+            }
+        })
+        .collect();
+    Ok((size, rects, canvas))
 }
 
 fn try_shelf_pack(faces: &[FacePaint], order: &[usize], size: u32) -> Option<Vec<PackedRect>> {

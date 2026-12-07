@@ -279,9 +279,22 @@ pub fn inspect_model(model: &Model, include_part_vis: bool) -> Value {
 }
 
 /// Lints `model` for bone cycles, UV bounds/overlap, floating parts, heavy penetration, and Pyxel limits.
+/// Parts may dip this far below y = 0 (in units, same as the contact tolerance) before
+/// `below_ground` is reported.
+const GROUND_TOL_UNITS: f64 = 0.25;
+
 pub fn lint_model(model: &Model, preset_pyxel: bool) -> LintReport {
     let mut errors: Vec<LintIssue> = Vec::new();
     let mut warnings: Vec<LintIssue> = Vec::new();
+
+    // 0. Notes collected while reading the input (settings that would otherwise be ignored silently).
+    for note in &model.input_notes {
+        warnings.push(LintIssue {
+            code: note.code.clone(),
+            message: note.message.clone(),
+            hint: note.hint.clone(),
+        });
+    }
 
     // 1. Cyclic bone hierarchy check
     for (gi, g) in model.groups.iter().enumerate() {
@@ -353,7 +366,8 @@ pub fn lint_model(model: &Model, preset_pyxel: bool) -> LintReport {
             }
             let ox = r1[2].min(r2[2]) - r1[0].max(r2[0]);
             let oy = r1[3].min(r2[3]) - r1[1].max(r2[1]);
-            if ox > 1e-3 && oy > 1e-3 {
+            // Exactly identical rectangles are intentional shared color swatches.
+            if ox > 1e-3 && oy > 1e-3 && r1 != *r2 {
                 warnings.push(LintIssue {
                     code: "uv_overlap".to_string(),
                     message: format!("UV overlap between {n1} and {n2} on texture {t1}"),
@@ -366,10 +380,38 @@ pub fn lint_model(model: &Model, preset_pyxel: bool) -> LintReport {
 
     // 3. Contact graph (floating parts) & heavy overlap across ALL cubes + meshes
     let boxes = compute_part_aabbs(model);
+
+    // Ground check: the model should stand on y = 0, not sink below it.
+    if let Some(low) = boxes
+        .iter()
+        .min_by(|a, b| a.min[1].total_cmp(&b.min[1]))
+        .filter(|b| b.min[1] < -GROUND_TOL_UNITS)
+    {
+        let depth = -low.min[1];
+        warnings.push(LintIssue {
+            code: "below_ground".to_string(),
+            message: format!(
+                "model goes {:.2} units ({:.3} m) below the ground (y=0); lowest part '{}' bottom y={:.2}",
+                depth,
+                depth / 16.0,
+                low.name,
+                low.min[1]
+            ),
+            hint: format!("move the whole model up by {depth:.2} units so its lowest point is at y=0"),
+        });
+    }
+
     if boxes.len() >= 2 {
         let eps = 0.25;
         let n = boxes.len();
         let mut adj = vec![Vec::new(); n];
+
+        // Parts resting on the ground plane (y = 0) count as connected through the ground.
+        let on_ground: Vec<usize> = (0..n).filter(|&i| boxes[i].min[1].abs() <= eps).collect();
+        for w in on_ground.windows(2) {
+            adj[w[0]].push(w[1]);
+            adj[w[1]].push(w[0]);
+        }
 
         for i in 0..n {
             for j in (i + 1)..n {
@@ -681,6 +723,114 @@ fn aabb_distance(a: &PartBox, b: &PartBox) -> f64 {
 mod tests {
     use super::*;
     use crate::input::parse_ai_json;
+
+    fn codes(report: &LintReport) -> Vec<String> {
+        report.warnings.iter().map(|w| w.code.clone()).collect()
+    }
+
+    #[test]
+    fn test_faces_on_beveled_cube_are_reported() {
+        let src = r##"{ "name": "sign", "palette": { "w": "#ffffff", "r": "#ff0000" },
+            "parts": [
+              { "name": "sign_band", "from": [-8, 0, -1], "size": [16, 4, 2], "color": "w", "bevel": 0.4,
+                "faces": { "north": { "grid": ["rr", "r."], "legend": { "r": "r" } } } },
+              { "name": "ball", "shape": "sphere", "pos": [0, 8, 0], "r": 2, "color": "w",
+                "faces": { "north": "r" } },
+              { "name": "plain", "from": [-8, 4, -1], "size": [16, 2, 2], "color": "w",
+                "faces": { "north": "r" } }
+            ] }"##;
+        let report = lint_model(&parse_ai_json(src, false).unwrap(), false);
+        let msgs: Vec<&str> = report
+            .warnings
+            .iter()
+            .filter(|w| w.code == "faces_ignored")
+            .map(|w| w.message.as_str())
+            .collect();
+        assert_eq!(msgs.len(), 2, "{msgs:?}");
+        assert!(msgs[0].contains("'sign_band'") && msgs[0].contains("bevel=0.4"));
+        assert!(msgs[1].contains("'ball'") && msgs[1].contains("shape='sphere'"));
+    }
+
+    #[test]
+    fn test_ground_contact_and_below_ground() {
+        let on_ground = r##"{ "name": "shop", "palette": { "w": "#888888" },
+            "parts": [
+              { "name": "shop", "from": [-8, 0, -8], "size": [16, 16, 16], "color": "w" },
+              { "name": "crate", "from": [20, 0, 0], "size": [4, 4, 4], "color": "w" }
+            ] }"##;
+        let report = lint_model(&parse_ai_json(on_ground, false).unwrap(), false);
+        assert!(!codes(&report).contains(&"floating_part".to_string()), "{:?}", codes(&report));
+        assert!(!codes(&report).contains(&"below_ground".to_string()));
+
+        // A crate hanging in the air is still floating.
+        let in_air = on_ground.replace("[20, 0, 0]", "[20, 6, 0]");
+        let report = lint_model(&parse_ai_json(&in_air, false).unwrap(), false);
+        assert!(codes(&report).contains(&"floating_part".to_string()));
+
+        let sunk = on_ground.replace("[-8, 0, -8]", "[-8, -2, -8]");
+        let report = lint_model(&parse_ai_json(&sunk, false).unwrap(), false);
+        let w = report.warnings.iter().find(|w| w.code == "below_ground").expect("below_ground");
+        assert!(w.message.contains("2.00 units") && w.message.contains("'shop'"), "{}", w.message);
+    }
+
+    #[test]
+    fn test_glass_does_not_hide_contents_and_exports_blend() {
+        let src = r##"{ "name": "case", "palette": { "glass": "#aaddff55", "cake": "#ff6688" },
+            "parts": [
+              { "name": "case", "from": [-4, 0, -4], "size": [8, 8, 8], "color": "glass" },
+              { "name": "cake", "from": [-1, 0.01, -1], "size": [2, 2, 2], "color": "cake" },
+              { "name": "dome", "shape": "sphere", "pos": [0, 14, 0], "r": 3, "color": "glass" },
+              { "name": "berry", "shape": "sphere", "pos": [0, 14, 0], "r": 1, "color": "cake" }
+            ] }"##;
+        let model = parse_ai_json(src, false).unwrap();
+        let report = lint_model(&model, false);
+        assert!(!codes(&report).contains(&"hidden_part".to_string()), "{:?}", codes(&report));
+
+        let glb = crate::glb::export_glb(&model).unwrap();
+        let json_len = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+        let gltf: Value = serde_json::from_slice(&glb[20..20 + json_len]).unwrap();
+        let modes: Vec<&str> = gltf["materials"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|m| m["alphaMode"].as_str())
+            .collect();
+        assert!(modes.iter().filter(|m| **m == "BLEND").count() >= 2, "{modes:?}");
+
+        // Fully opaque models keep the old single MASK atlas material.
+        let opaque = parse_ai_json(&src.replace("#aaddff55", "#aaddff"), false).unwrap();
+        assert!(codes(&lint_model(&opaque, false)).contains(&"hidden_part".to_string()));
+    }
+
+    #[test]
+    fn test_big_scene_shares_color_swatches() {
+        let parts: Vec<String> = (0..1800)
+            .map(|i| {
+                format!(
+                    r#"{{ "name": "p{i}", "from": [{}, 0, {}], "size": [16, 16, 16], "color": "{}" }}"#,
+                    (i % 60) * 20,
+                    (i / 60) * 20,
+                    if i % 2 == 0 { "a" } else { "b" }
+                )
+            })
+            .collect();
+        let src = format!(
+            r##"{{ "name": "street", "palette": {{ "a": "#888888", "b": "#cc4422", "r": "#ff0000" }},
+                "parts": [{}, {{ "name": "sign", "from": [0, 20, 0], "size": [16, 4, 1], "color": "a",
+                  "faces": {{ "north": {{ "grid": ["rrrr....", "r..r.rr."], "legend": {{ "r": "r" }} }} }} }}] }}"##,
+            parts.join(",")
+        );
+        let model = parse_ai_json(&src, false).expect("1,800-part scene builds");
+        assert!(model.textures[0].width <= 1024);
+        let report = lint_model(&model, false);
+        assert!(!codes(&report).contains(&"uv_overlap".to_string()));
+        // The painted sign keeps its own 8x2 rectangle; plain faces use a 1x1 swatch texel.
+        let sign = model.cubes.iter().find(|c| c.name == "sign").unwrap();
+        let north = sign.faces[FaceDir::North as usize].unwrap();
+        assert_eq!((north.uv[2] - north.uv[0], north.uv[3] - north.uv[1]), (8.0, 2.0));
+        let plain = model.cubes[1].faces[FaceDir::North as usize].unwrap();
+        assert_eq!((plain.uv[2] - plain.uv[0], plain.uv[3] - plain.uv[1]), (1.0, 1.0));
+    }
 
     #[test]
     fn test_visual_detects_hidden_part() {

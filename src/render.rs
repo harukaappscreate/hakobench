@@ -1,6 +1,6 @@
 //! Zero-GPU CPU orthographic multi-view & animation strip rasterizer with smooth/flat PBR shading.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::codec::encode_png;
 use crate::math::{Mat4, Vec3};
@@ -934,6 +934,26 @@ fn dominant_occluder(counts: &HashMap<u32, u32>, meta: &[PartMeta]) -> Option<St
 
 /// Runs a 6-view Zero-Vision raster probe to measure per-part visibility, occlusion,
 /// adjacent screen-space contrast, and front-view symmetry without rendering PNGs.
+/// True for a triangle whose surface is see-through (glass): its material color, or the atlas
+/// texel at its UV centroid, has alpha between the MASK cutoff (13) and fully opaque (255).
+fn is_see_through_tri(model: &Model, tri: &Tri) -> bool {
+    let alpha = match tri.source {
+        TriSource::Mat(mat_idx) => model.materials.get(mat_idx).map(|m| m.color[3]),
+        TriSource::Tex(Some(ti)) => model.textures.get(ti).and_then(|tex| {
+            if tex.width == 0 || tex.height == 0 {
+                return None;
+            }
+            let u = (tri.uv[0][0] + tri.uv[1][0] + tri.uv[2][0]) / 3.0;
+            let v = (tri.uv[0][1] + tri.uv[1][1] + tri.uv[2][1]) / 3.0;
+            let x = ((u.clamp(0.0, 1.0) * tex.width as f64) as usize).min(tex.width as usize - 1);
+            let y = ((v.clamp(0.0, 1.0) * tex.height as f64) as usize).min(tex.height as usize - 1);
+            Some(tex.rgba.pixels[(y * tex.width as usize + x) * 4 + 3])
+        }),
+        TriSource::Tex(None) => None,
+    };
+    alpha.is_some_and(|a| (13..255).contains(&a))
+}
+
 pub fn analyze_visual(model: &Model, tile_size: u32) -> VisualDiag {
     let resolution = tile_size.max(64);
     let w = resolution as usize;
@@ -982,8 +1002,11 @@ pub fn analyze_visual(model: &Model, tile_size: u32) -> VisualDiag {
         let view = Mat4::look_at(eye, center, spec.up);
         let half_extent = radius * 1.18;
 
-        // Pass 1: Z-buffer + ID buffer only.
+        // Pass 1: Z-buffer + ID buffer only. See-through triangles (glass) do not occlude;
+        // their fragments are kept and counted as visible if nothing opaque is in front.
+        let mut see_through: Vec<(usize, f64, u32)> = Vec::new();
         for tri in &tris {
+            let tri_see_through = is_see_through_tri(model, tri);
             let c0 = view.transform_point(tri.p[0]);
             let c1 = view.transform_point(tri.p[1]);
             let c2 = view.transform_point(tri.p[2]);
@@ -1045,10 +1068,21 @@ pub fn analyze_visual(model: &Model, tile_size: u32) -> VisualDiag {
                             .map(|m| m.color[3] >= 13)
                             .unwrap_or(true),
                     };
-                    if opaque {
+                    if opaque && tri_see_through {
+                        see_through.push((pidx, depth, tri.part_id));
+                    } else if opaque {
                         z_buf[pidx] = depth;
                         id_buf[pidx] = tri.part_id;
                     }
+                }
+            }
+        }
+
+        let mut see_through_seen: HashSet<(usize, u32)> = HashSet::new();
+        for &(pidx, depth, pid) in &see_through {
+            if depth < z_buf[pidx] && see_through_seen.insert((pidx, pid)) {
+                if let Some(counts) = view_px.get_mut((pid - 1) as usize) {
+                    counts[vi] += 1;
                 }
             }
         }

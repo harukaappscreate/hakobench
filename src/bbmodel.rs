@@ -390,6 +390,7 @@ pub fn parse_bbmodel(json_str: &str) -> Result<Model, String> {
         textures,
         animations,
         expect_visible: ExpectVisible::default(),
+        input_notes: Vec::new(),
     })
 }
 

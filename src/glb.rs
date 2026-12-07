@@ -176,6 +176,30 @@ impl BinBuilder {
 }
 
 /// Exports `Model` to a glTF 2.0 `.glb` binary byte vector.
+/// True when a cube face's atlas rectangle holds any see-through texel: alpha at or above
+/// the MASK cutoff (13) but below fully opaque (255), e.g. a `#rrggbbaa` glass color.
+pub(crate) fn face_is_translucent(model: &Model, face: &crate::model::Face) -> bool {
+    let Some(tex) = model.textures.get(face.texture) else {
+        return false;
+    };
+    if tex.width == 0 || tex.height == 0 || tex.uv_width <= 0.0 || tex.uv_height <= 0.0 {
+        return false;
+    }
+    let sx = tex.width as f64 / tex.uv_width;
+    let sy = tex.height as f64 / tex.uv_height;
+    let x0 = (face.uv[0].min(face.uv[2]) * sx).floor().max(0.0) as usize;
+    let x1 = ((face.uv[0].max(face.uv[2]) * sx).ceil() as usize).min(tex.width as usize);
+    let y0 = (face.uv[1].min(face.uv[3]) * sy).floor().max(0.0) as usize;
+    let y1 = ((face.uv[1].max(face.uv[3]) * sy).ceil() as usize).min(tex.height as usize);
+    let w = tex.width as usize;
+    (y0..y1).any(|y| {
+        (x0..x1).any(|x| {
+            let a = tex.rgba.pixels[(y * w + x) * 4 + 3];
+            (13..255).contains(&a)
+        })
+    })
+}
+
 pub fn export_glb(model: &Model) -> Result<Vec<u8>, String> {
     let mut bin = BinBuilder::new();
 
@@ -261,6 +285,9 @@ pub fn export_glb(model: &Model) -> Result<Vec<u8>, String> {
             },
             "doubleSided": false,
         });
+        if mat.color[3] < 255 {
+            mjson["alphaMode"] = json!("BLEND");
+        }
         if mat.emissive_strength > 0.0 && mat.emissive != [0, 0, 0] {
             let ef = [
                 (srgb8_to_linear(mat.emissive[0]) * mat.emissive_strength).clamp(0.0, 1.0),
@@ -284,6 +311,30 @@ pub fn export_glb(model: &Model) -> Result<Vec<u8>, String> {
         }));
     }
 
+    // Translucent cube faces (texel alpha between the MASK cutoff and 255) get a BLEND
+    // material per atlas, appended after all other materials so existing indices stay put.
+    let mut blend_mat_of_tex: BTreeMap<usize, usize> = BTreeMap::new();
+    if !has_fallback_cube_mat {
+        for cube in &model.cubes {
+            for face in cube.faces.iter().flatten() {
+                if !blend_mat_of_tex.contains_key(&face.texture) && face_is_translucent(model, face) {
+                    let ti = face.texture;
+                    blend_mat_of_tex.insert(ti, materials.len());
+                    materials.push(json!({
+                        "name": format!("atlas{ti}_translucent"),
+                        "pbrMetallicRoughness": {
+                            "metallicFactor": 0,
+                            "roughnessFactor": 1,
+                            "baseColorTexture": { "index": ti },
+                        },
+                        "alphaMode": "BLEND",
+                        "doubleSided": true,
+                    }));
+                }
+            }
+        }
+    }
+
     // 2. Meshes: Box-UV cubes + Procedural low-poly MeshParts
     let mut meshes: Vec<Value> = Vec::new();
     let mut cube_to_mesh: Vec<Option<usize>> = vec![None; model.cubes.len()];
@@ -296,15 +347,17 @@ pub fn export_glb(model: &Model) -> Result<Vec<u8>, String> {
         let [x1, y1, z1] = min_m;
         let [x2, y2, z2] = max_m;
 
-        let mut by_tex: BTreeMap<usize, Vec<(FaceDir, crate::model::Face)>> = BTreeMap::new();
+        let mut by_tex: BTreeMap<(usize, bool), Vec<(FaceDir, crate::model::Face)>> = BTreeMap::new();
         for dir in FaceDir::ALL {
             if let Some(face) = cube.faces[dir as usize] {
-                by_tex.entry(face.texture).or_default().push((dir, face));
+                let translucent = blend_mat_of_tex.contains_key(&face.texture)
+                    && face_is_translucent(model, &face);
+                by_tex.entry((face.texture, translucent)).or_default().push((dir, face));
             }
         }
 
         let mut primitives = Vec::with_capacity(by_tex.len());
-        for (tex_idx, face_list) in by_tex {
+        for ((tex_idx, translucent), face_list) in by_tex {
             let (uv_w, uv_h) = model
                 .textures
                 .get(tex_idx)
@@ -339,7 +392,13 @@ pub fn export_glb(model: &Model) -> Result<Vec<u8>, String> {
             let uv_acc = bin.push_f32_vec2(&uvs, Some(TARGET_ARRAY_BUFFER));
             let idx_acc = bin.push_u16_scalar(&indices, Some(TARGET_ELEMENT_ARRAY_BUFFER));
 
-            let mat_idx = if has_fallback_cube_mat { 0 } else { tex_idx };
+            let mat_idx = if has_fallback_cube_mat {
+                0
+            } else if translucent {
+                blend_mat_of_tex[&tex_idx]
+            } else {
+                tex_idx
+            };
             primitives.push(json!({
                 "mode": 4,
                 "attributes": {
