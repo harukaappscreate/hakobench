@@ -893,9 +893,9 @@ fn rasterize_ortho_tile(
         let cn2 = view.transform_dir(tri.n[2]).normalize();
 
         let min_x = (sx0.min(sx1).min(sx2).floor() as isize).max(0) as usize;
-        let max_x = (sx0.max(sx1).max(sx2).ceil() as isize).min(w as isize - 1) as usize;
+        let max_x = (sx0.max(sx1).max(sx2).ceil() as isize).min(w as isize - 1).max(0) as usize;
         let min_y = (sy0.min(sy1).min(sy2).floor() as isize).max(0) as usize;
-        let max_y = (sy0.max(sy1).max(sy2).ceil() as isize).min(h as isize - 1) as usize;
+        let max_y = (sy0.max(sy1).max(sy2).ceil() as isize).min(h as isize - 1).max(0) as usize;
         if min_x > max_x || min_y > max_y {
             continue;
         }

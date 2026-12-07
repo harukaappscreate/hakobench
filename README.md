@@ -69,7 +69,7 @@ Example request to an agent:
 
 What the agent does:
 
-1. Reads the compact specification (`hakobench spec`, about 700 words, with a valid example and every key) or the JSON Schema (`hakobench spec --schema`).
+1. Reads the compact specification (`hakobench spec`, about 800 words, with a valid example and every key) or the JSON Schema (`hakobench spec --schema`).
 2. Writes the model JSON and builds everything in one shot:
    ```sh
    hakobench build model.json \
@@ -80,7 +80,7 @@ What the agent does:
      --strict
    ```
 3. Iterates in milliseconds on the **Zero-Vision JSON feedback** from `build` / `lint` / `inspect` (hidden or floating parts, low contrast, missing `expect_visible` parts), and looks at the PNGs only at the end.
-4. *(Optional)* Bakes a 2×2 orthographic turnaround sheet onto the model:
+4. *(Optional)* Bakes a 2×2 orthographic turnaround sheet onto the model. The sheet must be TL FRONT, TR BACK, bottom RIGHT/LEFT; the `render --views 4` check sheet (ISO/FRONT/SIDE/TOP) does not work here. To repaint the model's own views, start from `hakobench render model.json --views ref -o turnaround_2x2.png`:
    ```sh
    hakobench project turnaround_2x2.png model.json \
      --mode auto --atlas-size 1024 \
@@ -103,7 +103,7 @@ With a chat-only AI (no terminal), you can still paste the `spec` output into th
 | `hakobench spec [--schema]` | Print the compact AI specification (or JSON Schema) |
 | `hakobench build <in.json\|-> ...` | Build `.glb` / `.bbmodel` / multi-view PNG / strip PNG from declarative JSON |
 | `hakobench convert <in.bbmodel> -o <out.glb> [--preset pyxel]` | Convert `.bbmodel` headlessly to `.glb` |
-| `hakobench render <in.json\|in.bbmodel> -o <out.png> [--views 4\|6] [--anim name] [--time sec] [--frames N] [--outline auto\|on\|off] [--bones] [--size 512] [--preset pyxel]` | Render studio multi-view or animation-strip PNG on CPU |
+| `hakobench render <in.json\|in.bbmodel> -o <out.png> [--views 4\|6\|ref] [--anim name] [--time sec] [--frames N] [--outline auto\|on\|off] [--bones] [--size 512] [--preset pyxel]` | Render studio multi-view or animation-strip PNG on CPU |
 | `hakobench inspect <in.json\|in.bbmodel> [--preset pyxel]` | Report bounds, triangle/bone counts, animations, and Zero-Vision visual metrics |
 | `hakobench lint <in.json\|in.bbmodel> [--preset pyxel] [--strict]` | Check connectivity, penetration, occlusion, contrast, UV integrity, and optional preset limits |
 | `hakobench match <media.(png\|jpg\|jpeg\|mp4\|mov\|webm)> [<in.json\|in.bbmodel>] ...` | Inspect reference palettes/silhouettes or score a model against 2x2 sheets & turntable videos (`--sheet` / `--diff`, `ffmpeg` required for videos) |

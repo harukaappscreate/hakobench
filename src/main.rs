@@ -34,7 +34,7 @@ use crate::input::parse_ai_json;
 use crate::media_match::{run_match, LayoutMode, MatchOptions};
 use crate::model::Model;
 use crate::project::{run_project, BakeMode, FitMode, ProjectMode, ProjectOptions, SideOrder};
-use crate::render::{render_anim_strip_png, render_views_png, OutlineMode, RenderOptions};
+use crate::render::{parse_views_arg, render_anim_strip_png, render_views_png, OutlineMode, RenderOptions};
 use crate::spec_cmd::{compact_spec, json_schema};
 use crate::sprite::{
     parse_hex_palette, render_sprite_sheet, AnimRequest, AtlasFormat, SpriteOptions,
@@ -79,9 +79,9 @@ hakobench - headless 3D box & low-poly modeler, rigid animation, and UV projecti
 USAGE:
   hakobench spec    [--schema]
   hakobench build   <input.json|-> [--glb out.glb] [--bbmodel out.bbmodel] [--render out.png]
-                    [--strip anim:4:out.png] [--views 4|6] [--outline auto|on|off] [--bones] [--size 512] [--preset pyxel] [--strict]
+                    [--strip anim:4:out.png] [--views 4|6|ref] [--outline auto|on|off] [--bones] [--size 512] [--preset pyxel] [--strict]
   hakobench convert <in.bbmodel> -o <out.glb> [--preset pyxel]
-  hakobench render  <in.json|in.bbmodel> -o <out.png> [--views 4|6] [--anim <name>] [--time <sec>]
+  hakobench render  <in.json|in.bbmodel> -o <out.png> [--views 4|6|ref] [--anim <name>] [--time <sec>]
                     [--frames N] [--outline auto|on|off] [--bones] [--size 512] [--preset pyxel]
   hakobench inspect <in.json|in.bbmodel> [--preset pyxel]
   hakobench lint    <in.json|in.bbmodel> [--preset pyxel] [--strict]
@@ -94,7 +94,7 @@ USAGE:
                     [--parts a,b] [--exclude-parts a,b] [--occluder-pad 0] [--color-guard 0] [--guard-exempt a,b]
                     [--tile 512] [--min-dot 0.25] [--bg-tol 28] [--side-order auto|lr|rl]
                     [--glb out.glb] [--bbmodel out.bbmodel] [--render out.png] [--atlas out_atlas.png]
-                    [--views 4|6] [--size 768] [--outline auto|on|off]
+                    [--views 4|6|ref] [--size 768] [--outline auto|on|off]
   hakobench sprite  <in.json|in.bbmodel|-> -o <out.png> [--cell 32|WxH] [--view front|side|topdown|iso]
                     [--pitch deg] [--yaw deg] [--dirs 1|2|4|8] [--anim name [--frames 4] | --anims a:4,b:6]
                     [--cols N] [--outline off|black|dark] [--inner-outline off|dark|black] [--shade smooth|toon|flat]
@@ -242,11 +242,8 @@ fn cmd_build(args: &[String]) -> Result<(), String> {
                 i += 1;
                 let val = args
                     .get(i)
-                    .ok_or_else(|| "--views requires 4 or 6".to_string())?;
-                let v: u8 = val.parse().map_err(|_| format!("invalid --views '{val}'"))?;
-                if v != 4 && v != 6 {
-                    return Err("--views must be 4 or 6".to_string());
-                }
+                    .ok_or_else(|| "--views requires 4, 6 or ref".to_string())?;
+                let v = parse_views_arg(val)?;
                 render_opts.views = v;
             }
             "--size" => {
@@ -433,13 +430,8 @@ fn cmd_render(args: &[String]) -> Result<(), String> {
                 i += 1;
                 let val = args
                     .get(i)
-                    .ok_or_else(|| "--views requires 4 or 6".to_string())?;
-                let v: u8 = val
-                    .parse()
-                    .map_err(|_| format!("invalid --views '{val}'"))?;
-                if v != 4 && v != 6 {
-                    return Err("--views must be 4 or 6".to_string());
-                }
+                    .ok_or_else(|| "--views requires 4, 6 or ref".to_string())?;
+                let v = parse_views_arg(val)?;
                 opts.views = v;
             }
             "--anim" => {
@@ -945,11 +937,8 @@ fn cmd_project(args: &[String]) -> Result<(), String> {
                 i += 1;
                 let val = args
                     .get(i)
-                    .ok_or_else(|| "--views requires 4 or 6".to_string())?;
-                let v: u8 = val.parse().map_err(|_| format!("invalid --views '{val}'"))?;
-                if v != 4 && v != 6 {
-                    return Err("--views must be 4 or 6".to_string());
-                }
+                    .ok_or_else(|| "--views requires 4, 6 or ref".to_string())?;
+                let v = parse_views_arg(val)?;
                 render_opts.views = v;
             }
             "--size" => {

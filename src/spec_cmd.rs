@@ -59,7 +59,7 @@ Zero-Vision Diagnostics:
 
 Commands:
   hakobench build <in.json|-> [--glb out.glb] [--bbmodel out.bbmodel] [--render out.png] [--strip anim:4:out.png] [--outline auto|on|off] [--bones] [--preset pyxel] [--strict]
-  hakobench render <in.json|in.bbmodel> -o <out.png> [--views 4|6] [--anim name] [--time sec] [--frames N] [--outline auto|on|off] [--bones] [--size 512]
+  hakobench render <in.json|in.bbmodel> -o <out.png> [--views 4|6|ref] [--anim name] [--time sec] [--frames N] [--outline auto|on|off] [--bones] [--size 512]
   hakobench inspect <in.json|in.bbmodel> [--preset pyxel]
   hakobench lint <in.json|in.bbmodel> [--preset pyxel] [--strict]
   hakobench convert <in.bbmodel> -o <out.glb> [--preset pyxel]
@@ -67,6 +67,7 @@ Commands:
   hakobench project <media.(png|jpg|jpeg)> <in.json|in.bbmodel> [--mode auto|front|front-back|4view] [--bake atlas|direct] [--fit bbox|height] [--align on|off] [--erode 2] [--atlas-size 1024] [--parts a,b] [--exclude-parts a,b] [--occluder-pad 0] [--color-guard 0] [--guard-exempt a,b] [--glb out.glb] [--bbmodel out.bbmodel] [--render out.png] [--atlas out_atlas.png]
   hakobench sprite  <in.json|in.bbmodel|-> -o <out.png> [--cell 32|WxH] [--view front|side|topdown|iso] [--dirs 1|2|4|8] [--anim name [--frames 4] | --anims a:4,b:6] [--cols N] [--outline off|black|dark] [--inner-outline off|dark|black] [--shade smooth|toon|flat] [--ssaa 1|2] [--palette none|auto16|auto32|pyxel16|file.hex] [--bg transparent|#RRGGBB] [--atlas-format aseprite|autosprite] [--gif preview.gif]
   sprite notes: best for 32-96 px game sprites; `--ssaa 2` is the default for cells <= 128 px (keeps thin swords/tails connected); atlas JSON defaults to Aseprite array (`duration` in ms, `frameTags`).
+Sheet layouts: `render --views 4` = TL ISO, TR FRONT, BL SIDE, BR TOP (`--views 6`: ISO FRONT BACK / RIGHT LEFT TOP); these are check sheets, never references. `project`/`match` read a 2x2 reference = TL FRONT, TR BACK, BL/BR RIGHT/LEFT (side order auto-detected). `render --views ref` writes exactly that layout (rest pose, flat #E6E6E6 background, no labels) for render -> repaint -> project.
 "##
 }
 

@@ -737,9 +737,9 @@ fn rasterize_model_silhouette(
         }
         let inv_area = 1.0 / area;
         let min_x = (sx0.min(sx1).min(sx2).floor() as isize).max(0) as usize;
-        let max_x = (sx0.max(sx1).max(sx2).ceil() as isize).min(n as isize - 1) as usize;
+        let max_x = (sx0.max(sx1).max(sx2).ceil() as isize).min(n as isize - 1).max(0) as usize;
         let min_y = (sy0.min(sy1).min(sy2).floor() as isize).max(0) as usize;
-        let max_y = (sy0.max(sy1).max(sy2).ceil() as isize).min(n as isize - 1) as usize;
+        let max_y = (sy0.max(sy1).max(sy2).ceil() as isize).min(n as isize - 1).max(0) as usize;
         if min_x > max_x || min_y > max_y {
             continue;
         }
@@ -976,10 +976,10 @@ fn run_atlas_bake(
             let area = edge_fn(sx[0], sy[0], sx[1], sy[1], sx[2], sy[2]);
             let min_px = (sx[0].min(sx[1]).min(sx[2]).floor() as isize).max(chart.px_x as isize) as usize;
             let max_px = (sx[0].max(sx[1]).max(sx[2]).ceil() as isize)
-                .min((chart.px_x + chart.px_w) as isize - 1) as usize;
+                .min((chart.px_x + chart.px_w) as isize - 1).max(0) as usize;
             let min_py = (sy[0].min(sy[1]).min(sy[2]).floor() as isize).max(chart.px_y as isize) as usize;
             let max_py = (sy[0].max(sy[1]).max(sy[2]).ceil() as isize)
-                .min((chart.px_y + chart.px_h) as isize - 1) as usize;
+                .min((chart.px_y + chart.px_h) as isize - 1).max(0) as usize;
 
             let mut any_texel = false;
             if area.abs() >= 1e-4 && min_px <= max_px && min_py <= max_py {
@@ -1578,9 +1578,9 @@ fn split_island_nonoverlap(
             }
             let inv = 1.0 / area;
             let x0 = (sx[0].min(sx[1]).min(sx[2]).floor() as isize).max(0) as usize;
-            let x1 = (sx[0].max(sx[1]).max(sx[2]).ceil() as isize).min(G as isize - 1) as usize;
+            let x1 = (sx[0].max(sx[1]).max(sx[2]).ceil() as isize).min(G as isize - 1).max(0) as usize;
             let y0 = (sy[0].min(sy[1]).min(sy[2]).floor() as isize).max(0) as usize;
-            let y1 = (sy[0].max(sy[1]).max(sy[2]).ceil() as isize).min(G as isize - 1) as usize;
+            let y1 = (sy[0].max(sy[1]).max(sy[2]).ceil() as isize).min(G as isize - 1).max(0) as usize;
             for py in y0..=y1 {
                 let fy = py as f64 + 0.5;
                 for px in x0..=x1 {
@@ -2104,9 +2104,9 @@ fn rasterize_depth_buffer(
         let inv_area = 1.0 / area;
 
         let min_x = (sx0.min(sx1).min(sx2).floor() as isize).max(0) as usize;
-        let max_x = (sx0.max(sx1).max(sx2).ceil() as isize).min(ZBUF_SIZE as isize - 1) as usize;
+        let max_x = (sx0.max(sx1).max(sx2).ceil() as isize).min(ZBUF_SIZE as isize - 1).max(0) as usize;
         let min_y = (sy0.min(sy1).min(sy2).floor() as isize).max(0) as usize;
-        let max_y = (sy0.max(sy1).max(sy2).ceil() as isize).min(ZBUF_SIZE as isize - 1) as usize;
+        let max_y = (sy0.max(sy1).max(sy2).ceil() as isize).min(ZBUF_SIZE as isize - 1).max(0) as usize;
         if min_x > max_x || min_y > max_y {
             continue;
         }
@@ -2374,6 +2374,36 @@ mod tests {
         assert_eq!(parsed.meshes.len(), 1);
         assert!(parsed.meshes[0].uvs.is_some());
         assert_eq!(parsed.meshes[0].texture, Some(0));
+    }
+
+    #[test]
+    fn test_render_views_ref_roundtrip_matches_unchanged_model() {
+        let json_src = include_str!("../examples/santa_claus.json");
+        let mut model = parse_ai_json(json_src, false).expect("parse model");
+        let png = crate::render::render_reference_sheet_png(&model, 512).expect("render ref sheet");
+        let tmp = std::env::temp_dir().join(format!("hakobench_ref_rt_{}.png", std::process::id()));
+        std::fs::write(&tmp, png).expect("write tmp png");
+        let rep = run_project(tmp.to_str().unwrap(), &mut model, &ProjectOptions::default()).expect("run project");
+        let _ = std::fs::remove_file(&tmp);
+        assert_eq!(rep.layout, "image_2x2");
+        assert_eq!(rep.side_order.as_deref(), Some("BL=RIGHT, BR=LEFT"));
+        for (vi, iou) in rep.view_iou_after.iter().enumerate() {
+            assert!(*iou >= 0.9, "view {vi}: IoU {iou} for an unchanged model");
+        }
+    }
+
+    #[test]
+    fn test_wrong_layout_sheet_finishes() {
+        // Feeding the ISO/FRONT/SIDE/TOP check sheet makes alignment shift the model
+        // partly off the depth buffer; this used to loop for minutes.
+        let json_src = include_str!("../examples/santa_claus.json");
+        let mut model = parse_ai_json(json_src, false).expect("parse model");
+        let png = crate::render::render_views_png(&model, &crate::render::RenderOptions::default()).expect("render 4 views");
+        let tmp = std::env::temp_dir().join(format!("hakobench_wrong_sheet_{}.png", std::process::id()));
+        std::fs::write(&tmp, png).expect("write tmp png");
+        let rep = run_project(tmp.to_str().unwrap(), &mut model, &ProjectOptions::default());
+        let _ = std::fs::remove_file(&tmp);
+        assert!(rep.is_ok());
     }
 
     #[test]

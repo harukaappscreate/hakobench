@@ -117,6 +117,14 @@ struct ViewSpec {
 
 /// Renders 4-view or 6-view studio PNG bytes for `model`.
 pub fn render_views_png(model: &Model, opts: &RenderOptions) -> Result<Vec<u8>, String> {
+    if opts.views == VIEWS_REF {
+        if opts.anim.is_some() {
+            return Err(
+                "--views ref renders the rest pose that `project`/`match` use; remove --anim/--time".to_string(),
+            );
+        }
+        return render_reference_sheet_png(model, opts.size);
+    }
     let group_trs = if let Some(anim_name) = &opts.anim {
         let idx = model
             .animations
@@ -294,6 +302,54 @@ pub fn render_anim_strip_png(
     }
 
     encode_png(img_w, img_h, &canvas)
+}
+
+/// `RenderOptions::views` value for the `--views ref` reference sheet.
+pub const VIEWS_REF: u8 = 2;
+/// Background of `--views ref` sheets (same flat light gray as `prompts/turnaround_4view.txt`).
+pub const REF_SHEET_BG: [u8; 3] = [0xE6, 0xE6, 0xE6];
+
+/// Parses a `--views` value: `4`, `6`, or `ref`.
+pub fn parse_views_arg(val: &str) -> Result<u8, String> {
+    match val {
+        "4" => Ok(4),
+        "6" => Ok(6),
+        "ref" => Ok(VIEWS_REF),
+        _ => Err(format!("invalid --views '{val}' (expected 4, 6 or ref)")),
+    }
+}
+
+/// Renders the 2x2 reference sheet that `project` / `match` read:
+/// TL=FRONT, TR=BACK, BL=RIGHT, BR=LEFT, rest pose, one shared scale,
+/// flat light-gray background, no labels, outlines or grid lines.
+pub fn render_reference_sheet_png(model: &Model, size: u32) -> Result<Vec<u8>, String> {
+    let views = render_cardinal_match_views(model, (size / 2).max(64));
+    let tile = views[0].width;
+    let img_w = tile * 2;
+    let mut canvas = vec![0u8; img_w * img_w * 4];
+    for px in canvas.chunks_exact_mut(4) {
+        px[..3].copy_from_slice(&REF_SHEET_BG);
+        px[3] = 255;
+    }
+    for (vi, v) in views.iter().enumerate() {
+        let (ox, oy) = ((vi % 2) * tile, (vi / 2) * tile);
+        for y in 0..v.height {
+            for x in 0..v.width {
+                let si = (y * v.width + x) * 4;
+                let a = v.rgba[si + 3] as u32;
+                if a == 0 {
+                    continue;
+                }
+                let di = ((oy + y) * img_w + ox + x) * 4;
+                for c in 0..3 {
+                    let fg = v.rgba[si + c] as u32;
+                    let bg = canvas[di + c] as u32;
+                    canvas[di + c] = ((fg * a + bg * (255 - a) + 127) / 255) as u8;
+                }
+            }
+        }
+    }
+    encode_png(img_w as u32, img_w as u32, &canvas)
 }
 
 /// Renders the 4 cardinal orthographic views (`FRONT`, `BACK`, `RIGHT`, `LEFT`) with
@@ -536,9 +592,9 @@ fn rasterize_view(
         let cn2 = view.transform_dir(tri.n[2]).normalize();
 
         let min_x = (sx0.min(sx1).min(sx2).floor() as isize).max(0) as usize;
-        let max_x = (sx0.max(sx1).max(sx2).ceil() as isize).min(w as isize - 1) as usize;
+        let max_x = (sx0.max(sx1).max(sx2).ceil() as isize).min(w as isize - 1).max(0) as usize;
         let min_y = (sy0.min(sy1).min(sy2).floor() as isize).max(0) as usize;
-        let max_y = (sy0.max(sy1).max(sy2).ceil() as isize).min(h as isize - 1) as usize;
+        let max_y = (sy0.max(sy1).max(sy2).ceil() as isize).min(h as isize - 1).max(0) as usize;
         if min_x > max_x || min_y > max_y {
             continue;
         }
@@ -949,9 +1005,9 @@ pub fn analyze_visual(model: &Model, tile_size: u32) -> VisualDiag {
             let inv_area = 1.0 / area;
 
             let min_x = (sx0.min(sx1).min(sx2).floor() as isize).max(0) as usize;
-            let max_x = (sx0.max(sx1).max(sx2).ceil() as isize).min(w as isize - 1) as usize;
+            let max_x = (sx0.max(sx1).max(sx2).ceil() as isize).min(w as isize - 1).max(0) as usize;
             let min_y = (sy0.min(sy1).min(sy2).floor() as isize).max(0) as usize;
-            let max_y = (sy0.max(sy1).max(sy2).ceil() as isize).min(h as isize - 1) as usize;
+            let max_y = (sy0.max(sy1).max(sy2).ceil() as isize).min(h as isize - 1).max(0) as usize;
             if min_x > max_x || min_y > max_y {
                 continue;
             }
@@ -1105,9 +1161,9 @@ pub fn analyze_visual(model: &Model, tile_size: u32) -> VisualDiag {
             let inv_area = 1.0 / area;
 
             let min_x = (sx0.min(sx1).min(sx2).floor() as isize).max(0) as usize;
-            let max_x = (sx0.max(sx1).max(sx2).ceil() as isize).min(w as isize - 1) as usize;
+            let max_x = (sx0.max(sx1).max(sx2).ceil() as isize).min(w as isize - 1).max(0) as usize;
             let min_y = (sy0.min(sy1).min(sy2).floor() as isize).max(0) as usize;
-            let max_y = (sy0.max(sy1).max(sy2).ceil() as isize).min(h as isize - 1) as usize;
+            let max_y = (sy0.max(sy1).max(sy2).ceil() as isize).min(h as isize - 1).max(0) as usize;
             if min_x > max_x || min_y > max_y {
                 continue;
             }

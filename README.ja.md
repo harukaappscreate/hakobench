@@ -69,7 +69,7 @@ maturin build --release # wheel を単体で作る
 
 AI がすること：
 
-1. 短い仕様（`hakobench spec`。約 700 語で、そのまま動く見本と全部のキーの説明つき）か、JSON Schema（`hakobench spec --schema`）を読む
+1. 短い仕様（`hakobench spec`。約 800 語で、そのまま動く見本と全部のキーの説明つき）か、JSON Schema（`hakobench spec --schema`）を読む
 2. JSON を書いて、まとめて書き出す：
    ```sh
    hakobench build model.json \
@@ -80,7 +80,7 @@ AI がすること：
      --strict
    ```
 3. `build` / `lint` / `inspect` が返す **Zero-Vision の JSON**（隠れた部品・浮いた部品・色が近い部品・見えるはずの部品が見えない、など）を読んで、数ミリ秒ずつ直す。PNG は最後に見るだけ
-4. （任意）2×2 の 4 面図をモデルに貼る：
+4. （任意）2×2 の 4 面図をモデルに貼る。並びは 左上 正面・右上 背面・下 2 つが右と左。`render --views 4` の確認用の絵（斜め・正面・横・真上）はここでは使えない。モデル自身の 4 面図に色を塗りたいときは、`hakobench render model.json --views ref -o turnaround_2x2.png` から始める：
    ```sh
    hakobench project turnaround_2x2.png model.json \
      --mode auto --atlas-size 1024 \
@@ -103,7 +103,7 @@ AI がすること：
 | `hakobench spec [--schema]` | AI 向けの圧縮仕様書（または JSON Schema）を出力 |
 | `hakobench build <in.json\|-> ...` | AI JSON から `.glb` / `.bbmodel` / 多視点 PNG / コマ送り PNG を生成 |
 | `hakobench convert <in.bbmodel> -o <out.glb> [--preset pyxel]` | `.bbmodel` をヘッドレスで `.glb` へ変換 |
-| `hakobench render <in.json\|in.bbmodel> -o <out.png> [--views 4\|6] [--anim name] [--time sec] [--frames N] [--outline auto\|on\|off] [--bones] [--size 512] [--preset pyxel]` | Zero-GPU CPU レンダラで多視点 PNG またはコマ送り PNG を生成 |
+| `hakobench render <in.json\|in.bbmodel> -o <out.png> [--views 4\|6\|ref] [--anim name] [--time sec] [--frames N] [--outline auto\|on\|off] [--bones] [--size 512] [--preset pyxel]` | Zero-GPU CPU レンダラで多視点 PNG またはコマ送り PNG を生成 |
 | `hakobench inspect <in.json\|in.bbmodel> [--preset pyxel]` | 寸法・三角形数・ボーン数・アニメ一覧・Zero-Vision 視覚指標を出力 |
 | `hakobench lint <in.json\|in.bbmodel> [--preset pyxel] [--strict]` | 宙浮き・めり込み・隠蔽・色同化・必須パーツ可視・UV 整合・任意プリセット適合を検査 |
 | `hakobench match <media.(png\|jpg\|jpeg\|mp4\|mov\|webm)> [<in.json\|in.bbmodel>] ...` | リファレンス画像／動画のパレット・輪郭抽出、または 4 面図／ターンテーブル動画とのシルエット IoU・色差比較を実行（`--sheet` / `--diff` で比較画像、動画は `ffmpeg` 連携） |
