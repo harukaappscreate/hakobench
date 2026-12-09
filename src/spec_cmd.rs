@@ -37,14 +37,16 @@ Keys (positions and sizes in units; angles in degrees):
 - part: `name` (unique), `group`, `color` or `material` (palette key or "#rrggbb"), `shape` (default `cube`), `rot: [x,y,z]` around `pivot: [x,y,z]` (default: part center), `cubes` and `parts` arrays both work.
 - where a part goes: cube `from` + `size` (or `from` + `to`); cylinder/cone/capsule/lathe `pos` = bottom center; extrude `pos` = outline origin; sphere/torus `pos` = center (torus lies flat around +Y); tube/strand `points` are absolute; any shape can use `anchor` instead.
 - group: `name`, `parent` (group name), `pivot`, `rot`. Every `pivot` (group or part) is in the same absolute coordinates as `from`/`pos`, never relative to the parent group; move it together with the parts (`lint` warns `far_pivot` when a rotating pivot is far from its parts). Animation tracks are keyed by group name.
-- faces (plain cube, `bevel: 0`): keys `north` (front), `south`, `east`, `west`, `up`, `down`. Value = palette key, `"none"`/null (hidden), or `{ "fill": key, "dots": [[x,y,key],...], "grid": ["ab.", ...], "legend": { "a": key }, "hide": false }` (`.` or space = no paint).
+- faces (plain cube, `bevel: 0`): keys `north` (front), `south`, `east`, `west`, `up`, `down`. Value = palette key, `"none"`/null (hidden), or `{ "fill": key, "dots": [[x,y,key],...], "grid": ["ab.", ...], "legend": { "a": key }, "hide": false }` (`.` or space = no paint), or `{ "pattern": {...} }` / `{ "image": ... }` (below).
 - face paint direction: every face reads correctly when seen from outside: `grid` row 0 = top, column 0 = left (north/south/east/west seen from that side; `up` seen from above with the north edge at the top; `down` seen from below with the south edge at the top). A `mirror_x` copy gets mirrored paint (text reads backwards): paint signs on both sides instead. Face resolution = the `grid` size (any size; use it for text); without `grid`, `dots` fit the face size in units (1 px per unit). `faces` on a beveled cube or another shape are ignored (`lint` warns `faces_ignored`).
 - see-through: a color with alpha (`#rrggbbaa`, e.g. glass `#aaddff55`) is exported as glTF `BLEND` and does not hide parts behind it in `lint` (`render`/`sprite` previews draw it opaque).
+- scale: always 16 units = 1 m; the GLB is written in meters (glTF's unit). There is no scale key.
+- unknown keys: `lint` warns `unknown_key` for keys hakobench does not read (typos would otherwise be ignored silently); start a key with `_` to keep a comment.
 - ground: y = 0 is the floor. `lint` counts parts resting on it as connected and warns `below_ground` if anything is lower. Big scenes: when faces would overflow a 1024 px atlas, unpainted faces share one small swatch per color, identical painted faces share space, and the atlas may grow to 4096 px automatically.
 - animation: `length` (sec), `loop`: `loop` | `hold` | `once` (default), `interp`: `linear` (default) | `step` | `catmullrom` (also per track), `snapping` (fps, default 24); each track has optional `pos` / `rot` / `scale` lists of `[time, [x,y,z]]`.
 
 Shapes (`parts` or `cubes`):
-- cube (default): `from`+`size`/`to`/`anchor`, optional `bevel`, `faces` (`fill`/`dots`/`grid`/`legend`/null).
+- cube (default): `from`+`size`/`to`/`anchor`, optional `bevel`, `faces` (`fill`/`dots`/`grid`/`legend`/`pattern`/`image`/null).
 - cylinder / cone: `r` or `r_bottom`+`r_top`, `h`, `seg`.
 - sphere: `r` or `size:[sx,sy,sz]`, `seg`, `rings`.
 - capsule: `r`, `h`, `seg`, `rings`.
@@ -58,7 +60,8 @@ Limits: `seg` <= 256, `rings` <= 128, `tube_seg` <= 128, 200k triangles per part
 Options: `smooth: true|false`, `scale: [sx,sy,sz]`, `anchor: {above|below|front|back|left|right, gap, offset}`, `mirror_x: "copy_name"`.
 - `mirror_x` goes on ONE fully defined part and ALSO makes its X-mirrored copy named "copy_name" (e.g. on `eye_r`: `"mirror_x": "eye_l"`, and write no `eye_l` entry). It never copies from another part. In a group whose pivot x is not 0, the value names the mirrored group (made if missing) and the copy is named `copy_name_box` / `copy_name_mesh`.
 - `repeat` (any part, not with `anchor`; max 1000 copies; copies are named `name`, `name_2`, `name_3`, ...): line `{ "count": 5, "step": [dx,dy,dz] }`; grid `{ "grid": [nx,nz] or [nx,ny,nz], "step": [dx,dy,dz] }`; circle `{ "circle": 8, "center": [x,y,z], "arc": 360 }` (copies turn around the vertical axis through `center`); scatter `{ "scatter": 20, "area": [[x0,z0],[x1,z1]], "seed": 1, "min_gap": 4, "random_turn": true, "origin": [x,y,z] }` (`origin` = the point of the object moved onto each random spot). For an object made of several parts (pole + lamp), give every part the same `repeat`.
-- `pattern` (plain cubes): texture written in JSON, on the part (all faces) or inside one face (`"faces": { "up": { "pattern": {...} } }`); a face with `grid`/`dots` keeps its own paint. `{ "type": "brick" | "tile" | "plank" | "stripe" | "noise", "colors": [lines-or-base, fill, more fills...], "cell": [w,h] units (brick 4x2, tile 4x4, plank 16x2, stripe width 2), "res": 1..8 px per unit (default 2), "seed": 1, "dir": "vertical" | "horizontal" (stripe), "amount": 0..1 (noise speckles) }`. brick/tile/plank: first color = mortar/grout/seams, the rest vary per brick/tile/board.
+- `pattern` (plain cubes): texture written in JSON, on the part (all faces) or inside one face (`"faces": { "up": { "pattern": {...} } }`); a face with `grid`/`dots`/`image` keeps its own paint. `{ "type": "brick" | "tile" | "plank" | "stripe" | "noise", "colors": [lines-or-base, fill, more fills...], "cell": [w,h] units (brick 4x2, tile 4x4, plank 16x2, stripe width 2), "res": 1..8 px per unit (default 2), "seed": 1, "dir": "vertical" | "horizontal" (stripe), "amount": 0..1 (noise speckles) }`. brick/tile/plank: first color = mortar/grout/seams, the rest vary per brick/tile/board.
+- `image` (plain cubes): a PNG/JPEG file painted on a face, for signs, posters, labels, dirt: `"faces": { "north": { "image": "tex/sign.png" } }`, or a part of one picture `{ "file": "tex/posters.png", "rect": [x, y, w, h] }` (image pixels, from the top left). On the part (`"image": "crate.png"`) it covers every face. Paths are relative to the JSON file's folder; a missing file or a rect outside the picture is an error. The picture is stretched over the whole face, top of the picture = top of the face as described in "face paint direction"; transparent pixels show the face's `fill` (default: the part color). Longer side scaled down to at most 256 px. One paint per face: `image`, `pattern`, or `grid`/`dots` (two of them on one face is an error); a face entry beats the part's `image`/`pattern`; a part cannot have both `image` and `pattern`.
 
 Zero-Vision Diagnostics:
 - `lint` detects `hidden_part`, `mostly_buried`, `low_contrast_adjacent`, `pyxel_color_collision`, and fails on occluded `expect_visible`. Every warning has `severity`: `high` (`below_ground`, `floating_part`, `far_pivot`: probably broken), `low` (`hidden_part`, `mostly_buried`, `low_contrast_adjacent`), `medium` (the rest); `counts` totals them by severity and code. For big scenes use `lint --profile scene`: high first, low ones only counted in `view.hidden` (`--min-severity high|medium|low` overrides; `--strict` then fails only on the warnings shown).
@@ -101,6 +104,21 @@ pub fn json_schema() -> Value {
         },
         "required": ["type", "colors"]
     });
+    let image = json!({
+        "description": "PNG/JPEG painted on plain cube faces; path relative to the JSON file.",
+        "oneOf": [
+            { "type": "string" },
+            {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                    "file": { "type": "string" },
+                    "rect": { "type": "array", "items": { "type": "integer", "minimum": 0 }, "minItems": 4, "maxItems": 4, "description": "[x, y, w, h] in image pixels" }
+                },
+                "required": ["file"]
+            }
+        ]
+    });
     let face = json!({
         "oneOf": [
             { "type": "null" },
@@ -113,8 +131,10 @@ pub fn json_schema() -> Value {
                     "grid": { "type": "array", "items": { "type": "string" }, "description": "rows; '.' or space = no paint" },
                     "legend": { "type": "object", "additionalProperties": { "type": "string" } },
                     "hide": { "type": "boolean" },
-                    "pattern": pattern.clone()
-                }
+                    "pattern": pattern.clone(),
+                    "image": image.clone()
+                },
+                "additionalProperties": false
             }
         ]
     });
@@ -277,7 +297,8 @@ pub fn json_schema() -> Value {
                             "origin": vec3.clone()
                         }
                     },
-                    "pattern": pattern.clone()
+                    "pattern": pattern.clone(),
+                    "image": image.clone()
                 },
                 "required": ["name"]
             }

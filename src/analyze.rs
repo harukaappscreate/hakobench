@@ -1190,6 +1190,51 @@ mod tests {
     }
 
     #[test]
+    fn test_unknown_keys_and_face_images() {
+        // Unknown keys are reported, '_' keys are comments.
+        let src = r##"{ "name": "m", "units_per_meter": 16, "_note": "comment",
+            "palette": { "w": { "color": "#888888", "shine": 1 } },
+            "parts": [ { "name": "box", "from": [0, 0, 0], "size": [4, 4, 4], "color": "w", "colour": "#ff0000",
+                         "faces": { "up": { "fill": "w", "grids": [] } } } ] }"##;
+        let report = lint_model(&crate::input::parse_ai_json_in(src, false, None).unwrap(), false);
+        let uk: Vec<&LintIssue> = report.warnings.iter().filter(|w| w.code == "unknown_key").collect();
+        let msgs: Vec<&str> = uk.iter().map(|w| w.message.as_str()).collect();
+        assert_eq!(uk.len(), 4, "{msgs:?}");
+        assert!(uk[0].message.contains("'units_per_meter' at the top level") && uk[0].hint.contains("meters"));
+        assert!(msgs.iter().any(|m| m.contains("'shine' in palette 'w'")));
+        assert!(msgs.iter().any(|m| m.contains("'colour' in part 'box'")));
+        assert!(msgs.iter().any(|m| m.contains("'grids' in face 'up' of part 'box'")));
+        assert!(uk.iter().all(|w| w.severity == "medium"));
+
+        // Images: face image, part image, conflicts, missing file, beveled cube note.
+        let dir = std::env::temp_dir().join(format!("hb_faceimg_{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("tex")).unwrap();
+        let px: Vec<u8> = (0..4 * 2).flat_map(|i| if i % 4 < 2 { [255u8, 0, 0, 255] } else { [0, 0, 255, 255] }).collect();
+        std::fs::write(dir.join("tex/s.png"), crate::codec::encode_png(4, 2, &px).unwrap()).unwrap();
+        let ok = r##"{ "name": "m", "parts": [
+            { "name": "sign", "from": [0, 0, 0], "size": [8, 4, 1], "color": "#204080",
+              "faces": { "north": { "image": { "file": "tex/s.png", "rect": [0, 0, 4, 2] } } } },
+            { "name": "crate", "from": [10, 0, 0], "size": [2, 2, 2], "image": "tex/s.png" },
+            { "name": "round", "from": [20, 0, 0], "size": [2, 2, 2], "bevel": 0.5, "image": "tex/s.png" } ] }"##;
+        let model = crate::input::parse_ai_json_in(ok, false, Some(&dir)).unwrap();
+        let report = lint_model(&model, false);
+        assert!(report.ok, "{:?}", report.errors);
+        let fi = report.warnings.iter().find(|w| w.code == "faces_ignored").expect("faces_ignored");
+        assert!(fi.message.starts_with("image on 'round'"), "{}", fi.message);
+        assert!(!model.textures.is_empty());
+
+        let both = ok.replace(r#""rect": [0, 0, 4, 2] }"#, r#""rect": [0, 0, 4, 2] }, "grid": ["ab"]"#);
+        let e = crate::input::parse_ai_json_in(&both, false, Some(&dir)).unwrap_err();
+        assert!(e.contains("one of them per face"), "{e}");
+        let both_part = ok.replace(r##""image": "tex/s.png" },"##, r##""image": "tex/s.png", "pattern": { "type": "noise", "colors": ["#000000", "#ffffff"] } },"##);
+        let e = crate::input::parse_ai_json_in(&both_part, false, Some(&dir)).unwrap_err();
+        assert!(e.contains("both 'pattern' and 'image'"), "{e}");
+        let e = crate::input::parse_ai_json_in(ok, false, None).unwrap_err();
+        assert!(e.contains("was not found"), "{e}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn test_glass_does_not_hide_contents_and_exports_blend() {
         let src = r##"{ "name": "case", "palette": { "glass": "#aaddff55", "cake": "#ff6688" },
             "parts": [

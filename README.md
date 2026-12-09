@@ -48,7 +48,7 @@ maturin build --release # standalone wheel
 
 ## Supported Shapes, Diagnostics & UV Projection
 
-* **Box primitive (`cube`)**: Pixel painting via `fill` / `dots` / `grid` / `legend`, JSON-written `pattern` textures (`brick` / `tile` / `plank` / `stripe` / `noise`), automatic Box UV packing, and optional `bevel` corners
+* **Box primitive (`cube`)**: Pixel painting via `fill` / `dots` / `grid` / `legend`, JSON-written `pattern` textures (`brick` / `tile` / `plank` / `stripe` / `noise`), PNG/JPEG `image` files on faces (signs, posters, labels; whole picture or a `rect` of it, path relative to the JSON), automatic Box UV packing, and optional `bevel` corners
 * **9 procedural low-poly shapes**: `cylinder` / `cone`, `sphere` (ellipsoid), `capsule`, `torus`, `lathe` (revolved profile), `extrude` (flat outline made solid: gable roofs, stairs, L-shaped walls), `tube` (curved spine), and `strand` (curved crescent/diamond ribbon & hair lock with `orient_center`, `widths`, `thickness`, `twist`, and `subdiv`), plus `smooth: true | false` and `scale: [sx, sy, sz]`
 * **Repeat placement**: `repeat` copies a part in a line, a grid, a circle, or scattered over an area (seeded, with `min_gap` and `random_turn`)
 * **Lit preview**: `render --lit` adds a sun with cast shadows and a ground plane to judge the finished look (the GLB is unchanged)
@@ -85,7 +85,7 @@ The agent read `hakobench spec` by itself, wrote a 44-part JSON with 11 bone gro
 
 What the agent does:
 
-1. Reads the compact specification (`hakobench spec`, about 1,300 words, with a valid example and every key) or the JSON Schema (`hakobench spec --schema`).
+1. Reads the compact specification (`hakobench spec`, about 1,600 words, with a valid example and every key) or the JSON Schema (`hakobench spec --schema`).
 2. Writes the model JSON and builds everything in one shot:
    ```sh
    hakobench build model.json \
@@ -121,7 +121,7 @@ With a chat-only AI (no terminal), you can still paste the `spec` output into th
 | `hakobench convert <in.bbmodel> -o <out.glb> [--preset pyxel]` | Convert `.bbmodel` headlessly to `.glb` |
 | `hakobench render <in.json\|in.bbmodel> -o <out.png> [--views 4\|6\|ref] [--anim name] [--time sec] [--frames N] [--lit] [--outline auto\|on\|off] [--bones] [--size 512] [--preset pyxel]` | Render studio multi-view or animation-strip PNG on CPU |
 | `hakobench inspect <in.json\|in.bbmodel> [--preset pyxel]` | Report bounds, triangle/bone counts, animations, and Zero-Vision visual metrics |
-| `hakobench lint <in.json\|in.bbmodel> [--preset pyxel] [--profile full\|scene] [--min-severity high\|medium\|low] [--strict]` | Check connectivity, penetration, occlusion, contrast, UV integrity, pivots, and optional preset limits. Each warning has a `severity`, `counts` totals them, and `--profile scene` lists only high/medium ones (high first) for big scenes |
+| `hakobench lint <in.json\|in.bbmodel> [--preset pyxel] [--profile full\|scene] [--min-severity high\|medium\|low] [--strict]` | Check connectivity, penetration, occlusion, contrast, UV integrity, pivots, unknown keys (typos), and optional preset limits. Each warning has a `severity`, `counts` totals them, and `--profile scene` lists only high/medium ones (high first) for big scenes |
 | `hakobench match <media.(png\|jpg\|jpeg\|mp4\|mov\|webm)> [<in.json\|in.bbmodel>] ...` | Inspect reference palettes/silhouettes or score a model against 2x2 sheets & turntable videos (`--sheet` / `--diff`, `ffmpeg` required for videos) |
 | `hakobench project <media.(png\|jpg\|jpeg)> <in.json\|in.bbmodel> ...` | Project front / back / 4-view reference images onto auto-unwrapped mesh UV atlases (`--mode`, `--bake`, `--align`, `--erode`, `--atlas-size`, `--exclude-parts`, `--occluder-pad`, `--color-guard`) |
 | `hakobench sprite <in.json\|in.bbmodel\|-> -o <out.png> ...` | Render consistent 1/2/4/8-direction 2D sprite sheets (`--cell`, `--view`, `--shade`, `--outline`, `--inner-outline`, `--ssaa`, `--palette`) + Aseprite/AutoSprite atlas JSON + optional animated `--gif` |

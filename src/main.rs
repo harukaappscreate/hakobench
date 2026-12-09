@@ -7,6 +7,7 @@ mod codec;
 mod geom;
 mod gif;
 mod glb;
+mod image_tex;
 mod input;
 mod math;
 mod media_match;
@@ -32,7 +33,7 @@ use crate::analyze::{apply_lint_view, inspect_model, lint_model, parse_min_sever
 use crate::bbmodel::{export_bbmodel, parse_bbmodel};
 use crate::codec::{encode_png, quantize_rgb_pyxel, quantize_rgba_image_pyxel};
 use crate::glb::export_glb;
-use crate::input::parse_ai_json;
+use crate::input::parse_ai_json_in;
 use crate::media_match::{run_match, LayoutMode, MatchOptions};
 use crate::model::Model;
 use crate::project::{run_project, BakeMode, FitMode, ProjectMode, ProjectOptions, SideOrder};
@@ -162,7 +163,12 @@ fn load_model_auto(path: &str, preset_pyxel: bool) -> Result<Model, String> {
         }
         Ok(model)
     } else {
-        parse_ai_json(&src, preset_pyxel)
+        let base = if path == "-" {
+            None
+        } else {
+            std::path::Path::new(path).parent()
+        };
+        parse_ai_json_in(&src, preset_pyxel, base)
     }
 }
 

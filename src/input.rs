@@ -1,11 +1,13 @@
 //! Unified AI declarative JSON parser supporting Box-UV cubes and 8 procedural low-poly primitives.
 
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::codec::quantize_rgb_pyxel;
+use crate::image_tex::{image_paint, ImageCtx};
 use crate::geom::{
     finalize_mesh, gen_bevel_box, gen_capsule, gen_cylinder, gen_extrude, gen_lathe, gen_sphere,
     gen_strand,
@@ -19,7 +21,7 @@ use crate::pattern::{parse_pattern, render_pattern};
 use crate::repeat::{plan_repeat, AiRepeat, RepeatXform};
 use crate::uv_pack::{pack_and_render_atlas, FacePaint};
 
-#[derive(Debug, Deserialize, Default)]
+#[derive(Debug, Deserialize, Serialize, Default)]
 #[serde(default)]
 struct AiModelInput {
     name: String,
@@ -31,7 +33,7 @@ struct AiModelInput {
     expect_visible: Option<Value>,
 }
 
-#[derive(Debug, Deserialize, Default)]
+#[derive(Debug, Deserialize, Serialize, Default)]
 #[serde(default)]
 struct AiGroup {
     name: String,
@@ -40,7 +42,7 @@ struct AiGroup {
     rot: [f64; 3],
 }
 
-#[derive(Debug, Deserialize, Default, Clone)]
+#[derive(Debug, Deserialize, Serialize, Default, Clone)]
 #[serde(default)]
 struct AiPart {
     name: String,
@@ -92,9 +94,11 @@ struct AiPart {
     axis: Option<String>,
     /// Pattern texture for every face of a plain cube (faces can override).
     pattern: Option<Value>,
+    /// Image file for every face of a plain cube (faces can override).
+    image: Option<Value>,
 }
 
-#[derive(Debug, Deserialize, Default, Clone)]
+#[derive(Debug, Deserialize, Serialize, Default, Clone)]
 #[serde(default)]
 struct AiAnchor {
     above: Option<String>,
@@ -111,7 +115,7 @@ struct AiAnchor {
     offset: [f64; 3],
 }
 
-#[derive(Debug, Deserialize, Default)]
+#[derive(Debug, Deserialize, Serialize, Default)]
 #[serde(default)]
 struct AiAnimation {
     name: String,
@@ -123,7 +127,7 @@ struct AiAnimation {
     tracks: HashMap<String, AiTrack>,
 }
 
-#[derive(Debug, Deserialize, Default)]
+#[derive(Debug, Deserialize, Serialize, Default)]
 #[serde(default)]
 struct AiTrack {
     pos: Option<Vec<(f64, [f64; 3])>>,
@@ -157,9 +161,22 @@ struct PendingMesh {
 }
 
 /// Parses an AI declarative JSON string into a `Model` (cubes + procedural meshes + atlas).
+/// Parses with `image` paths relative to the current folder (used by tests).
+#[cfg(test)]
 pub fn parse_ai_json(json_str: &str, preset_pyxel: bool) -> Result<Model, String> {
+    parse_ai_json_in(json_str, preset_pyxel, None)
+}
+
+/// Like `parse_ai_json`, with `image` paths looked up in `base_dir` (the JSON file's folder;
+/// `None` = the current folder).
+pub fn parse_ai_json_in(
+    json_str: &str,
+    preset_pyxel: bool,
+    base_dir: Option<&Path>,
+) -> Result<Model, String> {
     let mut raw: AiModelInput =
         serde_json::from_str(json_str).map_err(|e| format!("invalid input JSON: {e}"))?;
+    let img_ctx = ImageCtx::new(base_dir);
 
     // 1. Parse palette entries (hex string or PBR object).
     let mut palette_mats: HashMap<String, MaterialSpec> = HashMap::new();
@@ -210,7 +227,7 @@ pub fn parse_ai_json(json_str: &str, preset_pyxel: bool) -> Result<Model, String
     }
 
     // 3. Process `cubes` followed by `parts`.
-    let mut input_notes: Vec<InputNote> = Vec::new();
+    let mut input_notes: Vec<InputNote> = unknown_key_notes(json_str);
     let source_parts: Vec<AiPart> = std::mem::take(&mut raw.cubes)
         .into_iter()
         .chain(std::mem::take(&mut raw.parts))
@@ -241,7 +258,9 @@ pub fn parse_ai_json(json_str: &str, preset_pyxel: bool) -> Result<Model, String
 
         let shape = rc.shape.as_deref().unwrap_or("cube");
         let color_ref = rc.material.as_deref().or(rc.color.as_deref());
-        if (!rc.faces.is_empty() || rc.pattern.is_some()) && !(shape == "cube" && rc.bevel <= 1e-5) {
+        if (!rc.faces.is_empty() || rc.pattern.is_some() || rc.image.is_some())
+            && !(shape == "cube" && rc.bevel <= 1e-5)
+        {
             let reason = if shape == "cube" {
                 format!("bevel={}", rc.bevel)
             } else {
@@ -251,7 +270,13 @@ pub fn parse_ai_json(json_str: &str, preset_pyxel: bool) -> Result<Model, String
                 code: "faces_ignored".to_string(),
                 message: format!(
                     "{} on '{}' {} ignored because {reason}; only plain cubes (bevel: 0) can be painted",
-                    if rc.faces.is_empty() { "pattern" } else { "faces" },
+                    if !rc.faces.is_empty() {
+                        "faces"
+                    } else if rc.pattern.is_some() {
+                        "pattern"
+                    } else {
+                        "image"
+                    },
                     rc.name,
                     if rc.faces.is_empty() { "is" } else { "are" }
                 ),
@@ -277,7 +302,7 @@ pub fn parse_ai_json(json_str: &str, preset_pyxel: bool) -> Result<Model, String
                 None => [204, 204, 204, 255],
             };
             let face_paints =
-                resolve_cube_faces(rc, from, to, default_color, &palette_mats, preset_pyxel)?;
+                resolve_cube_faces(rc, from, to, default_color, &palette_mats, preset_pyxel, &img_ctx)?;
             let cube_palette_key = color_ref
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty());
@@ -584,6 +609,116 @@ pub fn parse_ai_json(json_str: &str, preset_pyxel: bool) -> Result<Model, String
         expect_visible,
         input_notes,
     })
+}
+
+/// Keys of a serde struct, taken from its serialized default value.
+fn struct_keys<T: Serialize + Default>() -> HashSet<String> {
+    match serde_json::to_value(T::default()) {
+        Ok(Value::Object(m)) => m.keys().cloned().collect(),
+        _ => HashSet::new(),
+    }
+}
+
+/// `unknown_key` notes for keys hakobench does not read (they would otherwise be ignored silently).
+/// Keys starting with `_` or `$` are treated as comments.
+fn unknown_key_notes(json_str: &str) -> Vec<InputNote> {
+    let Ok(Value::Object(root)) = serde_json::from_str::<Value>(json_str) else {
+        return Vec::new();
+    };
+    let mut notes = Vec::new();
+    let set = |keys: &[&str]| -> HashSet<String> { keys.iter().map(|k| k.to_string()).collect() };
+    let top = struct_keys::<AiModelInput>();
+    let group_keys = struct_keys::<AiGroup>();
+    let part_keys = struct_keys::<AiPart>();
+    let anchor_keys = struct_keys::<AiAnchor>();
+    let anim_keys = struct_keys::<AiAnimation>();
+    let track_keys = struct_keys::<AiTrack>();
+    let face_keys = set(&["fill", "grid", "legend", "dots", "hide", "pattern", "image"]);
+    let palette_keys = set(&["color", "metallic", "roughness", "emissive", "emissive_strength"]);
+    let expect_keys = set(&["front", "any"]);
+
+    let mut check = |obj: &serde_json::Map<String, Value>, known: &HashSet<String>, place: &str| {
+        for key in obj.keys() {
+            if key.starts_with('_') || key.starts_with('$') || known.contains(key) {
+                continue;
+            }
+            let hint = if key == "units_per_meter" || key == "scale_units" || key == "unit" || key == "units" {
+                "hakobench always uses 16 units = 1 m and writes the GLB in meters; there is no scale key, so remove it".to_string()
+            } else {
+                let mut k: Vec<&String> = known.iter().collect();
+                k.sort();
+                let list: Vec<&str> = k.iter().map(|s| s.as_str()).collect();
+                format!(
+                    "check the spelling (known keys here: {}); start a key with '_' to keep it as a comment",
+                    list.join(", ")
+                )
+            };
+            notes.push(InputNote {
+                code: "unknown_key".to_string(),
+                message: format!("unknown key '{key}' {place} is ignored"),
+                hint,
+            });
+        }
+    };
+
+    check(&root, &top, "at the top level");
+    if let Some(Value::Object(pal)) = root.get("palette") {
+        for (name, v) in pal {
+            if let Value::Object(o) = v {
+                check(o, &palette_keys, &format!("in palette '{name}'"));
+            }
+        }
+    }
+    if let Some(Value::Object(ev)) = root.get("expect_visible") {
+        check(ev, &expect_keys, "in 'expect_visible'");
+    }
+    if let Some(Value::Array(gs)) = root.get("groups") {
+        for (i, g) in gs.iter().enumerate() {
+            if let Value::Object(o) = g {
+                let name = o.get("name").and_then(|n| n.as_str()).unwrap_or("");
+                check(o, &group_keys, &format!("in group '{name}' (groups[{i}])"));
+            }
+        }
+    }
+    for list in ["cubes", "parts"] {
+        let Some(Value::Array(ps)) = root.get(list) else {
+            continue;
+        };
+        for (i, p) in ps.iter().enumerate() {
+            let Value::Object(o) = p else {
+                continue;
+            };
+            let name = o.get("name").and_then(|n| n.as_str()).unwrap_or("");
+            check(o, &part_keys, &format!("in part '{name}' ({list}[{i}])"));
+            if let Some(Value::Object(a)) = o.get("anchor") {
+                check(a, &anchor_keys, &format!("in the anchor of part '{name}'"));
+            }
+            if let Some(Value::Object(fs)) = o.get("faces") {
+                for (fname, fv) in fs {
+                    if let Value::Object(fo) = fv {
+                        check(fo, &face_keys, &format!("in face '{fname}' of part '{name}'"));
+                    }
+                }
+            }
+        }
+    }
+    if let Some(Value::Array(anims)) = root.get("animations") {
+        for (i, a) in anims.iter().enumerate() {
+            let Value::Object(o) = a else {
+                continue;
+            };
+            let name = o.get("name").and_then(|n| n.as_str()).unwrap_or("");
+            check(o, &anim_keys, &format!("in animation '{name}' (animations[{i}])"));
+            if let Some(Value::Object(tr)) = o.get("tracks") {
+                for (g, tv) in tr {
+                    if let Value::Object(to) = tv {
+                        check(to, &track_keys, &format!("in track '{g}' of animation '{name}'"));
+                    }
+                }
+            }
+        }
+    }
+    notes
 }
 
 fn parse_expect_visible(val: Option<&Value>) -> Result<ExpectVisible, String> {
@@ -1301,6 +1436,7 @@ fn resolve_cube_faces(
     default_color: [u8; 4],
     palette: &HashMap<String, MaterialSpec>,
     preset_pyxel: bool,
+    img_ctx: &ImageCtx,
 ) -> Result<[Option<FacePaint>; 6], String> {
     let sx = (to[0] - from[0]).abs();
     let sy = (to[1] - from[1]).abs();
@@ -1333,6 +1469,12 @@ fn resolve_cube_faces(
         Some(ref v) => Some(parse_pattern(&rc.name, v, &resolve)?),
         None => None,
     };
+    if part_pattern.is_some() && rc.image.is_some() {
+        return Err(format!(
+            "part '{}' has both 'pattern' and 'image'; use one of them (or put one inside 'faces')",
+            rc.name
+        ));
+    }
 
     let mut out: [Option<FacePaint>; 6] = [None, None, None, None, None, None];
     for (key, dir) in dir_names {
@@ -1343,6 +1485,11 @@ fn resolve_cube_faces(
         };
 
         let Some(val) = rc.faces.get(key) else {
+            if let Some(ref iv) = rc.image {
+                let owner = format!("{}.{key}", rc.name);
+                out[dir as usize] = Some(image_paint(&owner, iv, default_color, preset_pyxel, img_ctx)?);
+                continue;
+            }
             if let Some(ref spec) = part_pattern {
                 out[dir as usize] = Some(render_pattern(&rc.name, spec, base_w, base_h, dir as u64)?);
                 continue;
@@ -1365,6 +1512,7 @@ fn resolve_cube_faces(
             default_color,
             palette,
             preset_pyxel,
+            img_ctx,
         )?;
     }
 
@@ -1381,6 +1529,7 @@ fn parse_face_spec(
     default_color: [u8; 4],
     palette: &HashMap<String, MaterialSpec>,
     preset_pyxel: bool,
+    img_ctx: &ImageCtx,
 ) -> Result<Option<FacePaint>, String> {
     match val {
         Value::Null => Ok(None),
@@ -1402,6 +1551,16 @@ fn parse_face_spec(
                 Some(c) => resolve_material_spec(c, palette, preset_pyxel)?.color,
                 None => default_color,
             };
+
+            if let Some(iv) = obj.get("image") {
+                if obj.contains_key("grid") || obj.contains_key("dots") || obj.contains_key("pattern") {
+                    return Err(format!(
+                        "cube '{cube_name}' face '{face_name}' uses 'image' with 'pattern'/'grid'/'dots'; use one of them per face"
+                    ));
+                }
+                let owner = format!("{cube_name}.{face_name}");
+                return Ok(Some(image_paint(&owner, iv, fill, preset_pyxel, img_ctx)?));
+            }
 
             if let Some(pat) = obj.get("pattern") {
                 if obj.contains_key("grid") || obj.contains_key("dots") {

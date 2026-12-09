@@ -48,7 +48,7 @@ maturin build --release # wheel を単体で作る
 
 ## 対応形状・診断・UV 投影
 
-* **箱プリミティブ（`cube`）**：`fill` / `dots` / `grid` / `legend` によるピクセル描画・JSON で書く模様テクスチャ `pattern`（`brick` レンガ / `tile` タイル / `plank` 板張り / `stripe` 縞 / `noise` ざらつき）・自動 Box UV パッキング・`bevel`（角丸）対応
+* **箱プリミティブ（`cube`）**：`fill` / `dots` / `grid` / `legend` によるピクセル描画・JSON で書く模様テクスチャ `pattern`（`brick` レンガ / `tile` タイル / `plank` 板張り / `stripe` 縞 / `noise` ざらつき）・面に PNG/JPEG の画像を貼る `image`（看板・ポスター・ラベル。画像全体か `rect` で一部分。パスは JSON からの相対）・自動 Box UV パッキング・`bevel`（角丸）対応
 * **ローポリ手続き形状 9 種**：`cylinder` / `cone`、`sphere`（楕円体）、`capsule`、`torus`、`lathe`（回転体）、`extrude`（平らな輪郭を押し出した立体：切妻屋根・階段・L 字の壁）、`tube`（曲線チューブ）、および `strand`（三日月／菱形断面の板リボン・毛束形状：`orient_center`・`widths`・`thickness`・`twist`・`subdiv` 対応）＋ `smooth: true | false`・`scale: [sx, sy, sz]`
 * **繰り返し配置**：`repeat` で部品を直線・格子・円・範囲内の散布（乱数の種・`min_gap`・`random_turn`）に並べる
 * **影つきの確認画像**：`render --lit` で太陽の光・落ち影・地面を付けて、完成形を判断できる（GLB は変わらない）
@@ -85,7 +85,7 @@ AI は自分で `hakobench spec` を読み、44 部品・11 個のボーン・`i
 
 AI がすること：
 
-1. 短い仕様（`hakobench spec`。約 1,300 語で、そのまま動く見本と全部のキーの説明つき）か、JSON Schema（`hakobench spec --schema`）を読む
+1. 短い仕様（`hakobench spec`。約 1,600 語で、そのまま動く見本と全部のキーの説明つき）か、JSON Schema（`hakobench spec --schema`）を読む
 2. JSON を書いて、まとめて書き出す：
    ```sh
    hakobench build model.json \
@@ -121,7 +121,7 @@ AI がすること：
 | `hakobench convert <in.bbmodel> -o <out.glb> [--preset pyxel]` | `.bbmodel` をヘッドレスで `.glb` へ変換 |
 | `hakobench render <in.json\|in.bbmodel> -o <out.png> [--views 4\|6\|ref] [--anim name] [--time sec] [--frames N] [--lit] [--outline auto\|on\|off] [--bones] [--size 512] [--preset pyxel]` | Zero-GPU CPU レンダラで多視点 PNG またはコマ送り PNG を生成 |
 | `hakobench inspect <in.json\|in.bbmodel> [--preset pyxel]` | 寸法・三角形数・ボーン数・アニメ一覧・Zero-Vision 視覚指標を出力 |
-| `hakobench lint <in.json\|in.bbmodel> [--preset pyxel] [--profile full\|scene] [--min-severity high\|medium\|low] [--strict]` | 宙浮き・めり込み・隠蔽・色同化・必須パーツ可視・UV 整合・回転の中心・任意プリセット適合を検査。警告ごとに重要度（`severity`）、`counts` に件数。大きな場面は `--profile scene` で重要な警告だけを先に出す |
+| `hakobench lint <in.json\|in.bbmodel> [--preset pyxel] [--profile full\|scene] [--min-severity high\|medium\|low] [--strict]` | 宙浮き・めり込み・隠蔽・色同化・必須パーツ可視・UV 整合・回転の中心・知らないキー（打ち間違い）・任意プリセット適合を検査。警告ごとに重要度（`severity`）、`counts` に件数。大きな場面は `--profile scene` で重要な警告だけを先に出す |
 | `hakobench match <media.(png\|jpg\|jpeg\|mp4\|mov\|webm)> [<in.json\|in.bbmodel>] ...` | リファレンス画像／動画のパレット・輪郭抽出、または 4 面図／ターンテーブル動画とのシルエット IoU・色差比較を実行（`--sheet` / `--diff` で比較画像、動画は `ffmpeg` 連携） |
 | `hakobench project <media.(png\|jpg\|jpeg)> <in.json\|in.bbmodel> ...` | 正面・背面・4 面図画像から自動展開 UV アトラスへテクスチャ投影ベイクを実行（`--mode` / `--bake` / `--align` / `--erode` / `--atlas-size` / `--exclude-parts` / `--occluder-pad` / `--color-guard`） |
 | `hakobench sprite <in.json\|in.bbmodel\|-> -o <out.png> ...` | 1/2/4/8 方向の 2D スプライトシート（`--cell` / `--view` / `--shade` / `--outline` / `--inner-outline` / `--ssaa` / `--palette`）＋ Aseprite / AutoSprite JSON ＋確認用アニメ `--gif` を生成 |

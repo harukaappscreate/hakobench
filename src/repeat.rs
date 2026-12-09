@@ -4,14 +4,14 @@
 //! vertical axis, then a shift). Parts that share the same `repeat` (same step, center,
 //! seed, ...) get the same transforms, so a pole made of several parts stays in one piece.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::math::{euler_deg_zyx_to_quat, Quat, Vec3};
 
 /// Most copies one `repeat` may make.
 pub const MAX_REPEAT_COPIES: usize = 1000;
 
-#[derive(Debug, Deserialize, Default, Clone)]
+#[derive(Debug, Deserialize, Serialize, Default, Clone)]
 #[serde(default, deny_unknown_fields)]
 pub struct AiRepeat {
     /// Line: number of copies (including the original).
