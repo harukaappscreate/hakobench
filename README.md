@@ -48,7 +48,7 @@ maturin build --release # standalone wheel
 
 ## Supported Shapes, Diagnostics & UV Projection
 
-* **Box primitive (`cube`)**: Pixel painting via `fill` / `dots` / `grid` / `legend`, JSON-written `pattern` textures (`brick` / `tile` / `plank` / `stripe` / `noise`), PNG/JPEG `image` files on faces (signs, posters, labels; whole picture or a `rect` of it, path relative to the JSON), automatic Box UV packing, and optional `bevel` corners
+* **Box primitive (`cube`)**: Pixel painting via `fill` / `dots` / `grid` / `legend`, JSON-written `pattern` textures (`brick` / `tile` / `plank` / `stripe` / `noise`), PNG/JPEG `image` files on faces (signs, posters, labels; whole picture or a `rect` of it, path relative to the JSON; up to 256 px by default, `max_px` up to 1024 for fine text), automatic Box UV packing, and optional `bevel` corners
 * **9 procedural low-poly shapes**: `cylinder` / `cone`, `sphere` (ellipsoid), `capsule`, `torus`, `lathe` (revolved profile), `extrude` (flat outline made solid: gable roofs, stairs, L-shaped walls), `tube` (curved spine), and `strand` (curved crescent/diamond ribbon & hair lock with `orient_center`, `widths`, `thickness`, `twist`, and `subdiv`), plus `smooth: true | false` and `scale: [sx, sy, sz]`
 * **Repeat placement**: `repeat` copies a part in a line, a grid, a circle, or scattered over an area (seeded, with `min_gap` and `random_turn`)
 * **Lit preview**: `render --lit` adds a sun with cast shadows and a ground plane to judge the finished look (the GLB is unchanged)

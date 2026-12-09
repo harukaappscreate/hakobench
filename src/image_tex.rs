@@ -10,8 +10,10 @@ use serde_json::Value;
 use crate::codec::{decode_image_file, quantize_rgb_pyxel, RgbaImage};
 use crate::uv_pack::FacePaint;
 
-/// The longer side of an image face is scaled down to at most this many pixels.
+/// By default the longer side of an image face is scaled down to at most this many pixels.
 pub const IMAGE_MAX_PX: u32 = 256;
+/// Range allowed for `"max_px"` (per image).
+pub const IMAGE_MAX_PX_RANGE: (u32, u32) = (16, 1024);
 
 /// Where image paths are looked up (the JSON file's folder) and images already read.
 pub struct ImageCtx {
@@ -58,7 +60,7 @@ impl ImageCtx {
 }
 
 /// Reads an `image` value and returns the face paint: the picked rectangle of the image,
-/// scaled down so the longer side is at most `IMAGE_MAX_PX`, drawn over `fill`
+/// scaled down so the longer side is at most `max_px` (default `IMAGE_MAX_PX`), drawn over `fill`
 /// (transparent pixels show `fill`).
 pub fn image_paint(
     owner: &str,
@@ -67,13 +69,13 @@ pub fn image_paint(
     preset_pyxel: bool,
     ctx: &ImageCtx,
 ) -> Result<FacePaint, String> {
-    let (file, rect) = match v {
-        Value::String(s) => (s.as_str(), None),
+    let (file, rect, max_px) = match v {
+        Value::String(s) => (s.as_str(), None, IMAGE_MAX_PX),
         Value::Object(obj) => {
             for key in obj.keys() {
-                if key != "file" && key != "rect" {
+                if key != "file" && key != "rect" && key != "max_px" {
                     return Err(format!(
-                        "'{owner}' image has unknown key '{key}' (expected file, rect)"
+                        "'{owner}' image has unknown key '{key}' (expected file, rect, max_px)"
                     ));
                 }
             }
@@ -95,7 +97,19 @@ pub fn image_paint(
                     Some(out)
                 }
             };
-            (file, rect)
+            let max_px = match obj.get("max_px") {
+                None => IMAGE_MAX_PX,
+                Some(m) => {
+                    let (lo, hi) = IMAGE_MAX_PX_RANGE;
+                    m.as_u64()
+                        .and_then(|n| u32::try_from(n).ok())
+                        .filter(|n| (lo..=hi).contains(n))
+                        .ok_or_else(|| {
+                            format!("'{owner}' image max_px must be a whole number from {lo} to {hi} (default {IMAGE_MAX_PX})")
+                        })?
+                }
+            };
+            (file, rect, max_px)
         }
         _ => {
             return Err(format!(
@@ -116,7 +130,7 @@ pub fn image_paint(
         ));
     }
 
-    let scale = (IMAGE_MAX_PX as f64 / rw.max(rh) as f64).min(1.0);
+    let scale = (max_px as f64 / rw.max(rh) as f64).min(1.0);
     let tw = ((rw as f64 * scale).round() as u32).max(1);
     let th = ((rh as f64 * scale).round() as u32).max(1);
 
@@ -203,6 +217,16 @@ mod tests {
 
         let p = image_paint("s.south", &json!("big.png"), fill, false, &ctx).unwrap();
         assert_eq!((p.width, p.height), (IMAGE_MAX_PX, IMAGE_MAX_PX / 2));
+        let p = image_paint("s.south", &json!({"file": "big.png", "max_px": 1024}), fill, false, &ctx).unwrap();
+        assert_eq!((p.width, p.height), (1000, 500), "smaller than max_px: kept as is");
+        let p = image_paint("s.south", &json!({"file": "big.png", "max_px": 512}), fill, false, &ctx).unwrap();
+        assert_eq!((p.width, p.height), (512, 256));
+        let p = image_paint("s.south", &json!({"file": "a.png", "max_px": 16}), fill, false, &ctx).unwrap();
+        assert_eq!((p.width, p.height), (8, 4), "never scaled up");
+        for bad in [json!(2048), json!(8), json!(300.5), json!("512")] {
+            let e = image_paint("s.south", &json!({"file": "big.png", "max_px": bad}), fill, false, &ctx).unwrap_err();
+            assert!(e.contains("from 16 to 1024"), "{e}");
+        }
 
         let e = image_paint("s.south", &json!("missing.png"), fill, false, &ctx).unwrap_err();
         assert!(e.contains("not found") && e.contains("relative to the JSON"), "{e}");

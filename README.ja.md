@@ -48,7 +48,7 @@ maturin build --release # wheel を単体で作る
 
 ## 対応形状・診断・UV 投影
 
-* **箱プリミティブ（`cube`）**：`fill` / `dots` / `grid` / `legend` によるピクセル描画・JSON で書く模様テクスチャ `pattern`（`brick` レンガ / `tile` タイル / `plank` 板張り / `stripe` 縞 / `noise` ざらつき）・面に PNG/JPEG の画像を貼る `image`（看板・ポスター・ラベル。画像全体か `rect` で一部分。パスは JSON からの相対）・自動 Box UV パッキング・`bevel`（角丸）対応
+* **箱プリミティブ（`cube`）**：`fill` / `dots` / `grid` / `legend` によるピクセル描画・JSON で書く模様テクスチャ `pattern`（`brick` レンガ / `tile` タイル / `plank` 板張り / `stripe` 縞 / `noise` ざらつき）・面に PNG/JPEG の画像を貼る `image`（看板・ポスター・ラベル。画像全体か `rect` で一部分。パスは JSON からの相対。長い辺は既定で 256 px まで、細かい文字には `max_px` で 1024 px まで）・自動 Box UV パッキング・`bevel`（角丸）対応
 * **ローポリ手続き形状 9 種**：`cylinder` / `cone`、`sphere`（楕円体）、`capsule`、`torus`、`lathe`（回転体）、`extrude`（平らな輪郭を押し出した立体：切妻屋根・階段・L 字の壁）、`tube`（曲線チューブ）、および `strand`（三日月／菱形断面の板リボン・毛束形状：`orient_center`・`widths`・`thickness`・`twist`・`subdiv` 対応）＋ `smooth: true | false`・`scale: [sx, sy, sz]`
 * **繰り返し配置**：`repeat` で部品を直線・格子・円・範囲内の散布（乱数の種・`min_gap`・`random_turn`）に並べる
 * **影つきの確認画像**：`render --lit` で太陽の光・落ち影・地面を付けて、完成形を判断できる（GLB は変わらない）
