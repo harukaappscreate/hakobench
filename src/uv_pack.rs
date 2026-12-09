@@ -97,6 +97,8 @@ pub fn pack_and_render_atlas(
 
 /// Atlas sizes tried in order (pixels, square).
 const ATLAS_SIZES: [u32; 7] = [16, 32, 64, 128, 256, 512, 1024];
+/// Extra sizes allowed only for big scenes (after swatch sharing), e.g. many pattern walls.
+const BIG_SCENE_ATLAS_SIZES: [u32; 2] = [2048, 4096];
 
 /// Paints every face rectangle (fill, then its pixels) into a new `size` x `size` canvas.
 fn render_faces(faces: &[FacePaint], rects: &[PackedRect], size: u32, preset_pyxel: bool) -> Vec<u8> {
@@ -129,6 +131,9 @@ fn pack_with_shared_swatches(
     let mut item_of_face: Vec<(usize, bool)> = Vec::with_capacity(faces.len());
     let mut swatch_of_color: std::collections::HashMap<[u8; 4], usize> =
         std::collections::HashMap::new();
+    type PaintKey = (u32, u32, [u8; 4], Vec<(u32, u32, [u8; 4])>);
+    let mut painted_of_key: std::collections::HashMap<PaintKey, usize> =
+        std::collections::HashMap::new();
     for face in faces {
         if face.pixels.is_empty() {
             let idx = *swatch_of_color.entry(face.fill).or_insert_with(|| {
@@ -142,8 +147,13 @@ fn pack_with_shared_swatches(
             });
             item_of_face.push((idx, true));
         } else {
-            items.push(face.clone());
-            item_of_face.push((items.len() - 1, false));
+            // Identical painted faces (same pattern on same-size walls) share one rectangle.
+            let key = (face.width, face.height, face.fill, face.pixels.clone());
+            let idx = *painted_of_key.entry(key).or_insert_with(|| {
+                items.push(face.clone());
+                items.len() - 1
+            });
+            item_of_face.push((idx, false));
         }
     }
 
@@ -157,12 +167,13 @@ fn pack_with_shared_swatches(
     });
     let packed = ATLAS_SIZES
         .iter()
+        .chain(BIG_SCENE_ATLAS_SIZES.iter())
         .find_map(|&size| try_shelf_pack(&items, &order, size).map(|r| (size, r)));
     let Some((size, item_rects)) = packed else {
         let painted: Vec<&FacePaint> = faces.iter().filter(|f| !f.pixels.is_empty()).collect();
         let painted_px: u64 = painted.iter().map(|f| f.width as u64 * f.height as u64).sum();
         return Err(format!(
-            "auto UV packing failed: {} painted faces ({} px) do not fit a 1024x1024 atlas; use smaller 'grid'/'dots' sizes or split the scene",
+            "auto UV packing failed: {} painted faces ({} px) do not fit a 4096x4096 atlas; use smaller 'grid'/'dots' sizes, a lower pattern 'res', or split the scene",
             painted.len(),
             painted_px
         ));

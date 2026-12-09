@@ -7,13 +7,16 @@ use serde_json::Value;
 
 use crate::codec::quantize_rgb_pyxel;
 use crate::geom::{
-    finalize_mesh, gen_bevel_box, gen_capsule, gen_cylinder, gen_lathe, gen_sphere, gen_strand,
+    finalize_mesh, gen_bevel_box, gen_capsule, gen_cylinder, gen_extrude, gen_lathe, gen_sphere,
+    gen_strand,
     gen_torus, gen_tube, mirror_mesh_x, RawMesh, StrandCross,
 };
 use crate::model::{
     AnimChannel, AnimInterp, AnimLoop, AnimTrack, Animation, Cube, ExpectVisible, Face, FaceDir,
     Group, InputNote, Keyframe, MaterialSpec, MeshPart, Model,
 };
+use crate::pattern::{parse_pattern, render_pattern};
+use crate::repeat::{plan_repeat, AiRepeat, RepeatXform};
 use crate::uv_pack::{pack_and_render_atlas, FacePaint};
 
 #[derive(Debug, Deserialize, Default)]
@@ -37,7 +40,7 @@ struct AiGroup {
     rot: [f64; 3],
 }
 
-#[derive(Debug, Deserialize, Default)]
+#[derive(Debug, Deserialize, Default, Clone)]
 #[serde(default)]
 struct AiPart {
     name: String,
@@ -82,9 +85,16 @@ struct AiPart {
     orient_center: Option<[f64; 3]>,
     cross: Option<String>,
     subdiv: Option<u32>,
+    /// Copies of this part in a line / grid / circle / scatter.
+    repeat: Option<AiRepeat>,
+    /// Extrude: profile depth and direction.
+    depth: Option<f64>,
+    axis: Option<String>,
+    /// Pattern texture for every face of a plain cube (faces can override).
+    pattern: Option<Value>,
 }
 
-#[derive(Debug, Deserialize, Default)]
+#[derive(Debug, Deserialize, Default, Clone)]
 #[serde(default)]
 struct AiAnchor {
     above: Option<String>,
@@ -148,7 +158,7 @@ struct PendingMesh {
 
 /// Parses an AI declarative JSON string into a `Model` (cubes + procedural meshes + atlas).
 pub fn parse_ai_json(json_str: &str, preset_pyxel: bool) -> Result<Model, String> {
-    let raw: AiModelInput =
+    let mut raw: AiModelInput =
         serde_json::from_str(json_str).map_err(|e| format!("invalid input JSON: {e}"))?;
 
     // 1. Parse palette entries (hex string or PBR object).
@@ -200,7 +210,13 @@ pub fn parse_ai_json(json_str: &str, preset_pyxel: bool) -> Result<Model, String
     }
 
     // 3. Process `cubes` followed by `parts`.
-    let all_parts: Vec<&AiPart> = raw.cubes.iter().chain(raw.parts.iter()).collect();
+    let mut input_notes: Vec<InputNote> = Vec::new();
+    let source_parts: Vec<AiPart> = std::mem::take(&mut raw.cubes)
+        .into_iter()
+        .chain(std::mem::take(&mut raw.parts))
+        .collect();
+    let expanded_parts = expand_repeats(source_parts, &mut input_notes)?;
+    let all_parts: Vec<&AiPart> = expanded_parts.iter().collect();
     let mut resolved_bounds: HashMap<String, ([f64; 3], [f64; 3])> = HashMap::new();
     let mut total_procedural_tris: usize = 0;
     let mut pending_cubes: Vec<PendingCube> = Vec::new();
@@ -208,7 +224,6 @@ pub fn parse_ai_json(json_str: &str, preset_pyxel: bool) -> Result<Model, String
     let mut materials: Vec<MaterialSpec> = Vec::new();
     let mut mat_cache: HashMap<String, usize> = HashMap::new();
     let explicit_part_names: HashSet<&str> = all_parts.iter().map(|p| p.name.as_str()).collect();
-    let mut input_notes: Vec<InputNote> = Vec::new();
 
     for rc in all_parts {
         if rc.name.is_empty() {
@@ -226,7 +241,7 @@ pub fn parse_ai_json(json_str: &str, preset_pyxel: bool) -> Result<Model, String
 
         let shape = rc.shape.as_deref().unwrap_or("cube");
         let color_ref = rc.material.as_deref().or(rc.color.as_deref());
-        if !rc.faces.is_empty() && !(shape == "cube" && rc.bevel <= 1e-5) {
+        if (!rc.faces.is_empty() || rc.pattern.is_some()) && !(shape == "cube" && rc.bevel <= 1e-5) {
             let reason = if shape == "cube" {
                 format!("bevel={}", rc.bevel)
             } else {
@@ -235,8 +250,10 @@ pub fn parse_ai_json(json_str: &str, preset_pyxel: bool) -> Result<Model, String
             input_notes.push(InputNote {
                 code: "faces_ignored".to_string(),
                 message: format!(
-                    "faces on '{}' are ignored because {reason}; only plain cubes (bevel: 0) can be painted",
-                    rc.name
+                    "{} on '{}' {} ignored because {reason}; only plain cubes (bevel: 0) can be painted",
+                    if rc.faces.is_empty() { "pattern" } else { "faces" },
+                    rc.name,
+                    if rc.faces.is_empty() { "is" } else { "are" }
                 ),
                 hint: format!(
                     "set bevel: 0 on '{}', or paint a thin plain cube placed on its surface",
@@ -739,6 +756,28 @@ fn build_procedural_raw(
             let pos = rc.pos.unwrap_or([0.0, 0.0, 0.0]);
             Ok(gen_lathe(pos, profile, rc.seg.unwrap_or(12)))
         }
+        "extrude" => {
+            let profile = rc
+                .profile
+                .as_deref()
+                .ok_or_else(|| format!("part '{}' (extrude) requires 'profile': [[a,b],...]", rc.name))?;
+            let depth = rc
+                .depth
+                .ok_or_else(|| format!("part '{}' (extrude) requires 'depth'", rc.name))?;
+            let axis = match rc.axis.as_deref() {
+                None | Some("z") => 'z',
+                Some("x") => 'x',
+                Some("y") => 'y',
+                Some(other) => {
+                    return Err(format!(
+                        "part '{}' has unknown axis '{other}' (expected x|y|z)",
+                        rc.name
+                    ))
+                }
+            };
+            let pos = rc.pos.unwrap_or([0.0, 0.0, 0.0]);
+            gen_extrude(pos, profile, depth, axis).map_err(|e| format!("part '{}' (extrude): {e}", rc.name))
+        }
         "tube" => {
             let points = rc
                 .points
@@ -808,10 +847,93 @@ fn build_procedural_raw(
             Ok(raw)
         }
         other => Err(format!(
-            "part '{}' has unknown shape '{other}' (expected cube/cylinder/cone/sphere/capsule/torus/lathe/tube/strand)",
+            "part '{}' has unknown shape '{other}' (expected cube/cylinder/cone/sphere/capsule/torus/lathe/extrude/tube/strand)",
             rc.name
         )),
     }
+}
+
+/// Replaces every part that has `repeat` by its copies: the first keeps the name, the
+/// others are `name_2`, `name_3`, ... (`mirror_x` names get the same suffix).
+fn expand_repeats(parts: Vec<AiPart>, notes: &mut Vec<InputNote>) -> Result<Vec<AiPart>, String> {
+    let mut out = Vec::with_capacity(parts.len());
+    for part in parts {
+        let Some(rep) = part.repeat.clone() else {
+            out.push(part);
+            continue;
+        };
+        if part.anchor.is_some() {
+            return Err(format!(
+                "part '{}' uses both 'repeat' and 'anchor'; place it with 'from'/'pos'/'points' to repeat it",
+                part.name
+            ));
+        }
+        let plan = plan_repeat(&part.name, &rep)?;
+        let pivot = match part.pivot {
+            Some(pv) => pv,
+            None => default_pivot(&part)?,
+        };
+        if let Some(msg) = plan.short_note {
+            notes.push(InputNote {
+                code: "repeat_short".to_string(),
+                message: msg,
+                hint: format!("make 'area' bigger or 'min_gap' smaller on '{}'", part.name),
+            });
+        }
+        for (k, xf) in plan.xforms.iter().enumerate() {
+            let mut copy = transform_part(&part, xf, pivot);
+            copy.repeat = None;
+            if k > 0 {
+                copy.name = format!("{}_{}", part.name, k + 1);
+                if let Some(ref m) = part.mirror_x {
+                    copy.mirror_x = Some(format!("{}_{}", m, k + 1));
+                }
+            }
+            out.push(copy);
+        }
+    }
+    Ok(out)
+}
+
+/// The point a part turns around when it has no `pivot`: the box center for cubes, the
+/// bounds center of the generated mesh for other shapes (same rule as the main parser).
+fn default_pivot(part: &AiPart) -> Result<[f64; 3], String> {
+    let shape = part.shape.as_deref().unwrap_or("cube");
+    if shape == "cube" {
+        let (from, to) = resolve_cube_bounds(part, &HashMap::new())?;
+        return Ok([
+            (from[0] + to[0]) * 0.5,
+            (from[1] + to[1]) * 0.5,
+            (from[2] + to[2]) * 0.5,
+        ]);
+    }
+    let mut raw = build_procedural_raw(shape, part, &HashMap::new())?;
+    if let Some(sc) = part.scale {
+        raw.scale_centered(sc);
+    }
+    let (mn, mx) = raw.bounds();
+    Ok([(mn[0] + mx[0]) * 0.5, (mn[1] + mx[1]) * 0.5, (mn[2] + mx[2]) * 0.5])
+}
+
+/// Moves a whole part by one repeat transform. The part keeps its shape; its turning point
+/// P goes to `xf(P)`, every position is shifted by `xf(P) - P`, and the turn is added to `rot`.
+fn transform_part(part: &AiPart, xf: &RepeatXform, pivot: [f64; 3]) -> AiPart {
+    let mut p = part.clone();
+    let moved = xf.apply(pivot);
+    let d = [moved[0] - pivot[0], moved[1] - pivot[1], moved[2] - pivot[2]];
+    let shift = |v: [f64; 3]| [v[0] + d[0], v[1] + d[1], v[2] + d[2]];
+    p.from = part.from.map(shift);
+    p.to = part.to.map(shift);
+    p.pos = part.pos.map(shift);
+    p.points = part.points.as_ref().map(|pts| pts.iter().map(|&q| shift(q)).collect());
+    p.orient_center = part.orient_center.map(shift);
+    if p.pos.is_none() && p.points.is_none() && p.from.is_none() {
+        // Shapes placed at the origin by default.
+        p.pos = Some(d);
+    }
+    p.pivot = Some(moved);
+    p.rot = xf.turn_rot(part.rot);
+    p
 }
 
 /// `mirror_x: "copy"` makes an X-mirrored copy named "copy" FROM the part it is on.
@@ -1206,6 +1328,12 @@ fn resolve_cube_faces(
         }
     }
 
+    let resolve = |c: &str| resolve_material_spec(c, palette, preset_pyxel).map(|m| m.color);
+    let part_pattern = match rc.pattern {
+        Some(ref v) => Some(parse_pattern(&rc.name, v, &resolve)?),
+        None => None,
+    };
+
     let mut out: [Option<FacePaint>; 6] = [None, None, None, None, None, None];
     for (key, dir) in dir_names {
         let (base_w, base_h) = match dir {
@@ -1215,6 +1343,10 @@ fn resolve_cube_faces(
         };
 
         let Some(val) = rc.faces.get(key) else {
+            if let Some(ref spec) = part_pattern {
+                out[dir as usize] = Some(render_pattern(&rc.name, spec, base_w, base_h, dir as u64)?);
+                continue;
+            }
             out[dir as usize] = Some(FacePaint {
                 width: base_w,
                 height: base_h,
@@ -1270,6 +1402,19 @@ fn parse_face_spec(
                 Some(c) => resolve_material_spec(c, palette, preset_pyxel)?.color,
                 None => default_color,
             };
+
+            if let Some(pat) = obj.get("pattern") {
+                if obj.contains_key("grid") || obj.contains_key("dots") {
+                    return Err(format!(
+                        "cube '{cube_name}' face '{face_name}' uses 'pattern' with 'grid'/'dots'; use one of them (or put the sign on a thin cube in front)"
+                    ));
+                }
+                let resolve = |c: &str| resolve_material_spec(c, palette, preset_pyxel).map(|m| m.color);
+                let owner = format!("{cube_name}.{face_name}");
+                let spec = parse_pattern(&owner, pat, &resolve)?;
+                let salt = face_name.bytes().fold(0u64, |a, b| a.wrapping_mul(31).wrapping_add(b as u64));
+                return Ok(Some(render_pattern(&owner, &spec, base_w, base_h, salt)?));
+            }
 
             let mut w = base_w;
             let mut h = base_h;

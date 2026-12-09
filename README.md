@@ -44,8 +44,10 @@ maturin build --release # standalone wheel
 
 ## Supported Shapes, Diagnostics & UV Projection
 
-* **Box primitive (`cube`)**: Pixel painting via `fill` / `dots` / `grid` / `legend`, automatic Box UV packing, and optional `bevel` corners
-* **8 procedural low-poly shapes**: `cylinder` / `cone`, `sphere` (ellipsoid), `capsule`, `torus`, `lathe` (revolved profile), `tube` (curved spine), and `strand` (curved crescent/diamond ribbon & hair lock with `orient_center`, `widths`, `thickness`, `twist`, and `subdiv`), plus `smooth: true | false` and `scale: [sx, sy, sz]`
+* **Box primitive (`cube`)**: Pixel painting via `fill` / `dots` / `grid` / `legend`, JSON-written `pattern` textures (`brick` / `tile` / `plank` / `stripe` / `noise`), automatic Box UV packing, and optional `bevel` corners
+* **9 procedural low-poly shapes**: `cylinder` / `cone`, `sphere` (ellipsoid), `capsule`, `torus`, `lathe` (revolved profile), `extrude` (flat outline made solid: gable roofs, stairs, L-shaped walls), `tube` (curved spine), and `strand` (curved crescent/diamond ribbon & hair lock with `orient_center`, `widths`, `thickness`, `twist`, and `subdiv`), plus `smooth: true | false` and `scale: [sx, sy, sz]`
+* **Repeat placement**: `repeat` copies a part in a line, a grid, a circle, or scattered over an area (seeded, with `min_gap` and `random_turn`)
+* **Lit preview**: `render --lit` adds a sun with cast shadows and a ground plane to judge the finished look (the GLB is unchanged)
 * **Zero-Vision Visual Diagnostics (zero image tokens required)**:
   * `lint` runs a 6-view software raster probe to catch `hidden_part` (with exact `occluder` part name), `mostly_buried`, `low_contrast_adjacent`, `pyxel_color_collision`, and `expect_visible` (`front` / `any`) errors in milliseconds using pure JSON
   * `inspect [--preset pyxel]` reports front aspect ratio, fill ratio, left-right silhouette symmetry score, visible view list, and per-part front exposure (`front_vis`)
@@ -69,7 +71,7 @@ Example request to an agent:
 
 What the agent does:
 
-1. Reads the compact specification (`hakobench spec`, about 950 words, with a valid example and every key) or the JSON Schema (`hakobench spec --schema`).
+1. Reads the compact specification (`hakobench spec`, about 1,300 words, with a valid example and every key) or the JSON Schema (`hakobench spec --schema`).
 2. Writes the model JSON and builds everything in one shot:
    ```sh
    hakobench build model.json \
@@ -103,7 +105,7 @@ With a chat-only AI (no terminal), you can still paste the `spec` output into th
 | `hakobench spec [--schema]` | Print the compact AI specification (or JSON Schema) |
 | `hakobench build <in.json\|-> ...` | Build `.glb` / `.bbmodel` / multi-view PNG / strip PNG from declarative JSON |
 | `hakobench convert <in.bbmodel> -o <out.glb> [--preset pyxel]` | Convert `.bbmodel` headlessly to `.glb` |
-| `hakobench render <in.json\|in.bbmodel> -o <out.png> [--views 4\|6\|ref] [--anim name] [--time sec] [--frames N] [--outline auto\|on\|off] [--bones] [--size 512] [--preset pyxel]` | Render studio multi-view or animation-strip PNG on CPU |
+| `hakobench render <in.json\|in.bbmodel> -o <out.png> [--views 4\|6\|ref] [--anim name] [--time sec] [--frames N] [--lit] [--outline auto\|on\|off] [--bones] [--size 512] [--preset pyxel]` | Render studio multi-view or animation-strip PNG on CPU |
 | `hakobench inspect <in.json\|in.bbmodel> [--preset pyxel]` | Report bounds, triangle/bone counts, animations, and Zero-Vision visual metrics |
 | `hakobench lint <in.json\|in.bbmodel> [--preset pyxel] [--strict]` | Check connectivity, penetration, occlusion, contrast, UV integrity, and optional preset limits |
 | `hakobench match <media.(png\|jpg\|jpeg\|mp4\|mov\|webm)> [<in.json\|in.bbmodel>] ...` | Inspect reference palettes/silhouettes or score a model against 2x2 sheets & turntable videos (`--sheet` / `--diff`, `ffmpeg` required for videos) |
@@ -144,6 +146,7 @@ hakobench sprite examples/santa_claus.json \
 * `examples/santa_claus.json` — Low-poly Santa Claus & gift sack (with `walk` animation)
 * `examples/reindeer_sleigh.json` — Glowing-nose reindeer & wooden sleigh with gifts (with `trot` animation)
 * `examples/xmas_tree_lantern.json` — Beveled snow plinth, ornament tree & swinging hex lantern (with `glow_sway` animation)
+* `examples/brick_shop.json` — Brick shop with an `extrude` gable roof and stairs, `pattern` walls / door / awning / pavement, and `repeat` street lamps & scattered crates (try `render --lit`)
 
 ```sh
 hakobench build examples/santa_claus.json \
@@ -155,7 +158,7 @@ hakobench build examples/santa_claus.json \
   --strict
 ```
 
-`santa_claus`, `reindeer_sleigh` and `xmas_tree_lantern` are Pyxel-ready and pass `--preset pyxel --strict`. The other four are general-purpose models (about 2,300–3,000 triangles), so they pass `--strict` but get Pyxel warnings such as the 1,000-triangle recommendation.
+`santa_claus`, `reindeer_sleigh` and `xmas_tree_lantern` are Pyxel-ready and pass `--preset pyxel --strict`. The other four characters are general-purpose models (about 2,300–3,000 triangles), so they pass `--strict` but get Pyxel warnings such as the 1,000-triangle recommendation. `brick_shop` passes `--strict`; with `--preset pyxel` it warns that its 512 px pattern atlas is larger than the 256 px Pyxel recommendation.
 
 ---
 

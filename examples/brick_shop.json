@@ -1,0 +1,286 @@
+{
+  "name": "brick_shop",
+  "palette": {
+    "mortar": "#d9d2c3",
+    "brick": "#a14c34",
+    "brick2": "#8a3e2a",
+    "roof": "#3e4a5c",
+    "roof2": "#34404f",
+    "grout": "#e4e4e0",
+    "tile": "#9aa3ad",
+    "tile2": "#b8c0c8",
+    "wood": "#8a5a36",
+    "wood2": "#7a4e2e",
+    "seam": "#5a3a22",
+    "pole": "#6d6d6d",
+    "glass": "#aaddff66",
+    "awning": "#d9443a",
+    "awning2": "#f2efe6",
+    "concrete": "#9a9a96",
+    "speck": "#808080"
+  },
+  "parts": [
+    {
+      "name": "ground",
+      "from": [
+        -64,
+        0,
+        -48
+      ],
+      "size": [
+        128,
+        1,
+        96
+      ],
+      "pattern": {
+        "type": "noise",
+        "colors": [
+          "concrete",
+          "speck",
+          "#b0b0ac"
+        ],
+        "amount": 0.35
+      }
+    },
+    {
+      "name": "walls",
+      "from": [
+        -24,
+        1,
+        -8
+      ],
+      "size": [
+        48,
+        32,
+        32
+      ],
+      "pattern": {
+        "type": "brick",
+        "colors": [
+          "mortar",
+          "brick",
+          "brick2"
+        ]
+      },
+      "faces": {
+        "up": "roof"
+      }
+    },
+    {
+      "name": "roof",
+      "shape": "extrude",
+      "pos": [
+        0,
+        33,
+        -10
+      ],
+      "profile": [
+        [
+          -28,
+          0
+        ],
+        [
+          28,
+          0
+        ],
+        [
+          0,
+          14
+        ]
+      ],
+      "depth": 36,
+      "color": "roof"
+    },
+    {
+      "name": "window",
+      "from": [
+        -16,
+        10,
+        -8.6
+      ],
+      "size": [
+        12,
+        10,
+        0.6
+      ],
+      "color": "glass"
+    },
+    {
+      "name": "door",
+      "from": [
+        6,
+        1,
+        -8.4
+      ],
+      "size": [
+        10,
+        18,
+        0.4
+      ],
+      "pattern": {
+        "type": "plank",
+        "colors": [
+          "seam",
+          "wood",
+          "wood2"
+        ],
+        "cell": [
+          18,
+          2
+        ],
+        "dir": "vertical"
+      }
+    },
+    {
+      "name": "awning",
+      "from": [
+        -24,
+        22,
+        -16
+      ],
+      "size": [
+        48,
+        1,
+        8
+      ],
+      "pattern": {
+        "type": "stripe",
+        "colors": [
+          "awning",
+          "awning2"
+        ],
+        "cell": [
+          4
+        ]
+      }
+    },
+    {
+      "name": "steps",
+      "shape": "extrude",
+      "axis": "x",
+      "pos": [
+        4,
+        1,
+        -8
+      ],
+      "depth": 14,
+      "profile": [
+        [
+          0,
+          0
+        ],
+        [
+          -9,
+          0
+        ],
+        [
+          -9,
+          1.5
+        ],
+        [
+          -6,
+          1.5
+        ],
+        [
+          -6,
+          3
+        ],
+        [
+          -3,
+          3
+        ],
+        [
+          -3,
+          4.5
+        ],
+        [
+          0,
+          4.5
+        ]
+      ],
+      "color": "concrete"
+    },
+    {
+      "name": "pole",
+      "shape": "cylinder",
+      "pos": [
+        -56,
+        1,
+        -40
+      ],
+      "r": 1.2,
+      "h": 44,
+      "color": "pole",
+      "repeat": {
+        "count": 5,
+        "step": [
+          28,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "name": "lamp",
+      "from": [
+        -58,
+        42,
+        -42
+      ],
+      "size": [
+        4,
+        2,
+        6
+      ],
+      "color": "#f0e6a0",
+      "repeat": {
+        "count": 5,
+        "step": [
+          28,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "name": "crate",
+      "from": [
+        -2,
+        1,
+        -2
+      ],
+      "size": [
+        4,
+        4,
+        4
+      ],
+      "pattern": {
+        "type": "plank",
+        "colors": [
+          "seam",
+          "wood"
+        ],
+        "cell": [
+          4,
+          1
+        ]
+      },
+      "repeat": {
+        "scatter": 6,
+        "area": [
+          [
+            30,
+            -40
+          ],
+          [
+            60,
+            40
+          ]
+        ],
+        "seed": 5,
+        "min_gap": 8,
+        "random_turn": true
+      }
+    }
+  ]
+}

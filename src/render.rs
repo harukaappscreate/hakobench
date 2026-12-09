@@ -70,6 +70,8 @@ pub struct RenderOptions {
     pub time: f64,
     pub show_bones: bool,
     pub outline: OutlineMode,
+    /// Sun light with cast shadows and a ground plane (preview only; GLB is unchanged).
+    pub lit: bool,
 }
 
 /// Clean orthographic view with exact foreground mask and transparent background for media matching.
@@ -91,6 +93,7 @@ impl Default for RenderOptions {
             time: 0.0,
             show_bones: false,
             outline: OutlineMode::Auto,
+            lit: false,
         }
     }
 }
@@ -140,6 +143,7 @@ pub fn render_views_png(model: &Model, opts: &RenderOptions) -> Result<Vec<u8>, 
         model.compute_world_transforms(group_trs.as_deref());
     let tris = collect_triangles(model, &cube_worlds, &mesh_worlds);
     let (center, radius) = compute_bounds(&tris);
+    let lit_scene = opts.lit.then(|| LitScene::build(&tris, center, radius));
 
     let view_specs: Vec<ViewSpec> = if opts.views == 6 {
         diag_view_specs().into_iter().collect()
@@ -191,6 +195,7 @@ pub fn render_views_png(model: &Model, opts: &RenderOptions) -> Result<Vec<u8>, 
             opts.outline,
             tile as usize,
             tile as usize,
+            lit_scene.as_ref(),
         );
         blit_tile(
             &mut canvas,
@@ -282,6 +287,7 @@ pub fn render_anim_strip_png(
             outline,
             tile as usize,
             tile as usize,
+            None,
         );
         blit_tile(
             &mut canvas,
@@ -369,7 +375,7 @@ pub fn render_cardinal_match_views(model: &Model, tile_size: u32) -> [MatchRende
 
     specs.map(|(label, dir, up)| {
         let (rgba, _z_buf, id_buf) =
-            rasterize_view(model, &tris, &group_worlds, center, radius, dir, up, size, size, true);
+            rasterize_view(model, &tris, &group_worlds, center, radius, dir, up, size, size, true, None);
         let mask = id_buf.into_iter().map(|id| id != 0).collect();
         MatchRenderView {
             label: label.to_string(),
@@ -535,6 +541,7 @@ fn rasterize_view(
     w: usize,
     h: usize,
     transparent_bg: bool,
+    lit: Option<&LitScene>,
 ) -> (Vec<u8>, Vec<f64>, Vec<u32>) {
     let mut rgba = vec![0u8; w * h * 4];
     if !transparent_bg {
@@ -629,8 +636,25 @@ fn rasterize_view(
                     n_cam = n_cam.scale(-1.0);
                 }
 
-                let ndotl = n_cam.dot(key_light).max(0.0);
-                let fill = n_cam.dot(fill_light).max(0.0);
+                let mut ndotl = n_cam.dot(key_light).max(0.0);
+                let mut fill = n_cam.dot(fill_light).max(0.0);
+                // Lit preview: world-space sun with cast shadows and sky/ground ambient.
+                let lit_shade = lit.map(|ls| {
+                    let pw = tri.p[0].scale(w0).add(tri.p[1].scale(w1)).add(tri.p[2].scale(w2));
+                    let mut nw = tri.n[0]
+                        .scale(w0)
+                        .add(tri.n[1].scale(w1))
+                        .add(tri.n[2].scale(w2))
+                        .normalize();
+                    if tri.double_sided && nw.dot(dir) < 0.0 {
+                        nw = nw.scale(-1.0);
+                    }
+                    ls.shade(pw, nw)
+                });
+                if let Some((sun, _)) = lit_shade {
+                    ndotl = sun;
+                    fill = 0.0;
+                }
 
                 match tri.source {
                     TriSource::Tex(tex_idx) => {
@@ -646,7 +670,9 @@ fn rasterize_view(
                             .and_then(|ti| model.textures.get(ti))
                             .map(|t| t.linear_filter)
                             .unwrap_or(false);
-                        let shade = if is_linear {
+                        let shade = if let Some((sun, amb)) = lit_shade {
+                            amb + 0.62 * sun
+                        } else if is_linear {
                             0.80 + 0.16 * ndotl + 0.04 * fill
                         } else {
                             0.56 + 0.36 * ndotl + 0.08 * fill
@@ -667,7 +693,10 @@ fn rasterize_view(
                         z_buf[pidx] = depth;
                         id_buf[pidx] = tri.part_id;
 
-                        let diffuse = 0.52 + 0.38 * ndotl + 0.10 * fill;
+                        let diffuse = match lit_shade {
+                            Some((sun, amb)) => amb + 0.62 * sun,
+                            None => 0.52 + 0.38 * ndotl + 0.10 * fill,
+                        };
                         let rough = (mat.roughness as f64).clamp(0.08, 1.0);
                         let shininess = 8.0 + (1.0 - rough) * 56.0;
                         let spec_power = (1.0 - rough * 0.85) * (0.25 + 0.55 * mat.metallic as f64);
@@ -692,7 +721,182 @@ fn rasterize_view(
         }
     }
 
+    if let Some(ls) = lit {
+        ls.draw_ground(&mut rgba, &z_buf, view, half_extent, w, h);
+    }
+
     (rgba, z_buf, id_buf)
+}
+
+/// Sun, shadow map and ground for `render --lit`.
+pub(crate) struct LitScene {
+    sun: Vec3,
+    light_view: Mat4,
+    half: f64,
+    res: usize,
+    depth: Vec<f64>,
+    bias: f64,
+    normal_offset: f64,
+    ground_y: f64,
+    ground_half: f64,
+    center: Vec3,
+}
+
+impl LitScene {
+    const SHADOW_RES: usize = 2048;
+
+    pub(crate) fn build(tris: &[Tri], center: Vec3, radius: f64) -> Self {
+        // Sun from the front-right and above, so shadows fall to the back-left where the
+        // ISO view can see them.
+        let sun = Vec3::new(-0.45, 0.8, -0.4).normalize();
+        let eye = center.add(sun.scale(radius * 4.0 + 1.0));
+        let light_view = Mat4::look_at(eye, center, Vec3::new(0.0, 1.0, 0.0));
+        let half = radius * 2.4 + 1e-6;
+        let res = Self::SHADOW_RES;
+        let mut depth = vec![f64::INFINITY; res * res];
+        let to_px = |c: Vec3| {
+            (
+                (0.5 + c.x / (2.0 * half)) * res as f64,
+                (0.5 - c.y / (2.0 * half)) * res as f64,
+                -c.z,
+            )
+        };
+        for tri in tris {
+            let (x0, y0, z0) = to_px(light_view.transform_point(tri.p[0]));
+            let (x1, y1, z1) = to_px(light_view.transform_point(tri.p[1]));
+            let (x2, y2, z2) = to_px(light_view.transform_point(tri.p[2]));
+            let area = edge_fn(x0, y0, x1, y1, x2, y2);
+            if area.abs() < 1e-9 {
+                continue;
+            }
+            let inv = 1.0 / area;
+            let min_x = (x0.min(x1).min(x2).floor() as isize).max(0) as usize;
+            let max_x = (x0.max(x1).max(x2).ceil() as isize).min(res as isize - 1).max(0) as usize;
+            let min_y = (y0.min(y1).min(y2).floor() as isize).max(0) as usize;
+            let max_y = (y0.max(y1).max(y2).ceil() as isize).min(res as isize - 1).max(0) as usize;
+            for py in min_y..=max_y {
+                let fy = py as f64 + 0.5;
+                for px in min_x..=max_x {
+                    let fx = px as f64 + 0.5;
+                    let b0 = edge_fn(x1, y1, x2, y2, fx, fy) * inv;
+                    let b1 = edge_fn(x2, y2, x0, y0, fx, fy) * inv;
+                    let b2 = edge_fn(x0, y0, x1, y1, fx, fy) * inv;
+                    if b0 < -1e-6 || b1 < -1e-6 || b2 < -1e-6 {
+                        continue;
+                    }
+                    let d = b0 * z0 + b1 * z1 + b2 * z2;
+                    let i = py * res + px;
+                    if d < depth[i] {
+                        depth[i] = d;
+                    }
+                }
+            }
+        }
+        let texel = 2.0 * half / res as f64;
+        let ground_y = tris
+            .iter()
+            .flat_map(|t| t.p.iter().map(|p| p.y))
+            .fold(f64::INFINITY, f64::min);
+        Self {
+            sun,
+            light_view,
+            half,
+            res,
+            depth,
+            bias: texel * 1.5 + radius * 0.002,
+            normal_offset: texel * 1.5,
+            ground_y: if ground_y.is_finite() { ground_y } else { 0.0 },
+            ground_half: radius * 8.0,
+            center,
+        }
+    }
+
+    /// 1.0 = in the sun, 0.0 = in shadow (3x3 samples for soft edges).
+    fn sunlight(&self, p: Vec3) -> f64 {
+        let c = self.light_view.transform_point(p);
+        let fx = (0.5 + c.x / (2.0 * self.half)) * self.res as f64;
+        let fy = (0.5 - c.y / (2.0 * self.half)) * self.res as f64;
+        let d = -c.z - self.bias;
+        let (mut lit, mut n) = (0.0, 0.0);
+        for oy in -1..=1 {
+            for ox in -1..=1 {
+                let x = fx.floor() as isize + ox;
+                let y = fy.floor() as isize + oy;
+                n += 1.0;
+                if x < 0 || y < 0 || x >= self.res as isize || y >= self.res as isize {
+                    lit += 1.0;
+                    continue;
+                }
+                if d <= self.depth[y as usize * self.res + x as usize] {
+                    lit += 1.0;
+                }
+            }
+        }
+        lit / n
+    }
+
+    /// (direct sun 0..1 including shadow, ambient) for a surface point and world normal.
+    fn shade(&self, p: Vec3, n: Vec3) -> (f64, f64) {
+        let ndl = n.dot(self.sun).max(0.0);
+        let s = if ndl > 0.0 {
+            self.sunlight(p.add(n.scale(self.normal_offset)))
+        } else {
+            0.0
+        };
+        let ambient = 0.36 + 0.18 * (0.5 + 0.5 * n.y);
+        (ndl * s, ambient)
+    }
+
+    /// Draws the ground plane (with shadows) where nothing nearer was drawn.
+    fn draw_ground(
+        &self,
+        rgba: &mut [u8],
+        z_buf: &[f64],
+        view: Mat4,
+        half_extent: f64,
+        w: usize,
+        h: usize,
+    ) {
+        // Camera basis from the view matrix (rows of its rotation part).
+        let right = Vec3::new(view.m[0], view.m[4], view.m[8]);
+        let up = Vec3::new(view.m[1], view.m[5], view.m[9]);
+        let fwd = Vec3::new(-view.m[2], -view.m[6], -view.m[10]);
+        if fwd.y.abs() < 1e-6 {
+            return;
+        }
+        let t_eye = Vec3::new(view.m[12], view.m[13], view.m[14]);
+        // eye = -(R^T t) for a rigid view matrix.
+        let eye = right
+            .scale(-t_eye.x)
+            .add(up.scale(-t_eye.y))
+            .add(fwd.scale(t_eye.z));
+        let base = [214.0, 210.0, 200.0];
+        for py in 0..h {
+            let cy = (0.5 - (py as f64 + 0.5) / h as f64) * 2.0 * half_extent;
+            for px in 0..w {
+                let cx = ((px as f64 + 0.5) / w as f64 - 0.5) * 2.0 * half_extent;
+                let o = eye.add(right.scale(cx)).add(up.scale(cy));
+                let t = (self.ground_y - o.y) / fwd.y;
+                let pidx = py * w + px;
+                if t <= 0.0 || t >= z_buf[pidx] {
+                    continue;
+                }
+                let hit = o.add(fwd.scale(t));
+                if (hit.x - self.center.x).abs() > self.ground_half
+                    || (hit.z - self.center.z).abs() > self.ground_half
+                {
+                    continue;
+                }
+                let s = self.sunlight(hit.add(Vec3::new(0.0, self.normal_offset, 0.0)));
+                let k = 0.66 + 0.34 * s;
+                let i = pidx * 4;
+                for c in 0..3 {
+                    rgba[i + c] = (base[c] * k).round().clamp(0.0, 255.0) as u8;
+                }
+                rgba[i + 3] = 255;
+            }
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -709,9 +913,10 @@ fn render_single_view(
     outline_mode: OutlineMode,
     w: usize,
     h: usize,
+    lit: Option<&LitScene>,
 ) -> Vec<u8> {
     let (mut rgba, z_buf, id_buf) =
-        rasterize_view(model, tris, group_worlds, center, radius, dir, up, w, h, false);
+        rasterize_view(model, tris, group_worlds, center, radius, dir, up, w, h, false, lit);
     let cam_dist = radius * 4.0 + 1.0;
     let eye = center.add(dir.scale(cam_dist));
     let view = Mat4::look_at(eye, center, up);
@@ -1533,6 +1738,38 @@ fn glyph_3x5(ch: u8) -> [u8; 5] {
 mod tests {
     use super::*;
     use crate::codec::decode_png;
+
+    #[test]
+    fn test_lit_render_casts_shadows_and_flat_render_is_unchanged() {
+        let src = r##"{ "name": "tower", "palette": { "w": "#cccccc" },
+            "parts": [ { "name": "tower", "from": [0, 0, 0], "size": [8, 16, 8], "color": "w" } ] }"##;
+        let model = crate::input::parse_ai_json(src, false).unwrap();
+        let (_, cube_worlds, mesh_worlds) = model.compute_world_transforms(None);
+        let tris = collect_triangles(&model, &cube_worlds, &mesh_worlds);
+        let (center, radius) = compute_bounds(&tris);
+        let lit = LitScene::build(&tris, center, radius);
+        // World space is in meters (16 units = 1 m). Sun comes from (-x, +y, -z): the
+        // shadow falls toward +x/+z, about 12 units long.
+        let m = |x: f64, y: f64, z: f64| Vec3::new(x / 16.0, y / 16.0, z / 16.0);
+        assert!(lit.sunlight(m(10.0, 0.05, 9.0)) < 0.5, "behind the tower is shaded");
+        assert!(lit.sunlight(m(-10.0, 0.05, -10.0)) > 0.99, "in front of it is sunny");
+        assert!(lit.sunlight(m(4.0, 16.05, 4.0)) > 0.99, "the roof is not self-shadowed");
+
+        let flat = render_views_png(&model, &RenderOptions::default()).unwrap();
+        let again = render_views_png(&model, &RenderOptions::default()).unwrap();
+        assert_eq!(flat, again);
+        let lit_png = render_views_png(
+            &model,
+            &RenderOptions {
+                lit: true,
+                ..RenderOptions::default()
+            },
+        )
+        .unwrap();
+        assert_ne!(flat, lit_png);
+        let img = decode_png(&lit_png).unwrap();
+        assert!(img.width > 0);
+    }
 
     #[test]
     fn test_render_lowpoly_smooth_and_strip() {

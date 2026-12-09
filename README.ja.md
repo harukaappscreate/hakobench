@@ -44,8 +44,10 @@ maturin build --release # wheel を単体で作る
 
 ## 対応形状・診断・UV 投影
 
-* **箱プリミティブ（`cube`）**：`fill` / `dots` / `grid` / `legend` によるピクセル描画・自動 Box UV パッキング・`bevel`（角丸）対応
-* **ローポリ手続き形状 8 種**：`cylinder` / `cone`、`sphere`（楕円体）、`capsule`、`torus`、`lathe`（回転体）、`tube`（曲線チューブ）、および `strand`（三日月／菱形断面の板リボン・毛束形状：`orient_center`・`widths`・`thickness`・`twist`・`subdiv` 対応）＋ `smooth: true | false`・`scale: [sx, sy, sz]`
+* **箱プリミティブ（`cube`）**：`fill` / `dots` / `grid` / `legend` によるピクセル描画・JSON で書く模様テクスチャ `pattern`（`brick` レンガ / `tile` タイル / `plank` 板張り / `stripe` 縞 / `noise` ざらつき）・自動 Box UV パッキング・`bevel`（角丸）対応
+* **ローポリ手続き形状 9 種**：`cylinder` / `cone`、`sphere`（楕円体）、`capsule`、`torus`、`lathe`（回転体）、`extrude`（平らな輪郭を押し出した立体：切妻屋根・階段・L 字の壁）、`tube`（曲線チューブ）、および `strand`（三日月／菱形断面の板リボン・毛束形状：`orient_center`・`widths`・`thickness`・`twist`・`subdiv` 対応）＋ `smooth: true | false`・`scale: [sx, sy, sz]`
+* **繰り返し配置**：`repeat` で部品を直線・格子・円・範囲内の散布（乱数の種・`min_gap`・`random_turn`）に並べる
+* **影つきの確認画像**：`render --lit` で太陽の光・落ち影・地面を付けて、完成形を判断できる（GLB は変わらない）
 * **Zero-Vision 視覚診断（画像トークン不要）**：
   * `lint` が 6 方向ラスタプローブで `hidden_part`（完全隠蔽＋遮蔽パーツ名）・`mostly_buried`・`low_contrast_adjacent`・`pyxel_color_collision`・`expect_visible`（`front` / `any` 必須可視エラー）を数ミリ秒・テキスト JSON のみで検出
   * `inspect [--preset pyxel]` が正面アスペクト比・充填率・左右対称スコア・パーツ別可視面と露出率（`front_vis`）を出力
@@ -69,7 +71,7 @@ maturin build --release # wheel を単体で作る
 
 AI がすること：
 
-1. 短い仕様（`hakobench spec`。約 950 語で、そのまま動く見本と全部のキーの説明つき）か、JSON Schema（`hakobench spec --schema`）を読む
+1. 短い仕様（`hakobench spec`。約 1,300 語で、そのまま動く見本と全部のキーの説明つき）か、JSON Schema（`hakobench spec --schema`）を読む
 2. JSON を書いて、まとめて書き出す：
    ```sh
    hakobench build model.json \
@@ -103,7 +105,7 @@ AI がすること：
 | `hakobench spec [--schema]` | AI 向けの圧縮仕様書（または JSON Schema）を出力 |
 | `hakobench build <in.json\|-> ...` | AI JSON から `.glb` / `.bbmodel` / 多視点 PNG / コマ送り PNG を生成 |
 | `hakobench convert <in.bbmodel> -o <out.glb> [--preset pyxel]` | `.bbmodel` をヘッドレスで `.glb` へ変換 |
-| `hakobench render <in.json\|in.bbmodel> -o <out.png> [--views 4\|6\|ref] [--anim name] [--time sec] [--frames N] [--outline auto\|on\|off] [--bones] [--size 512] [--preset pyxel]` | Zero-GPU CPU レンダラで多視点 PNG またはコマ送り PNG を生成 |
+| `hakobench render <in.json\|in.bbmodel> -o <out.png> [--views 4\|6\|ref] [--anim name] [--time sec] [--frames N] [--lit] [--outline auto\|on\|off] [--bones] [--size 512] [--preset pyxel]` | Zero-GPU CPU レンダラで多視点 PNG またはコマ送り PNG を生成 |
 | `hakobench inspect <in.json\|in.bbmodel> [--preset pyxel]` | 寸法・三角形数・ボーン数・アニメ一覧・Zero-Vision 視覚指標を出力 |
 | `hakobench lint <in.json\|in.bbmodel> [--preset pyxel] [--strict]` | 宙浮き・めり込み・隠蔽・色同化・必須パーツ可視・UV 整合・任意プリセット適合を検査 |
 | `hakobench match <media.(png\|jpg\|jpeg\|mp4\|mov\|webm)> [<in.json\|in.bbmodel>] ...` | リファレンス画像／動画のパレット・輪郭抽出、または 4 面図／ターンテーブル動画とのシルエット IoU・色差比較を実行（`--sheet` / `--diff` で比較画像、動画は `ffmpeg` 連携） |
@@ -144,6 +146,7 @@ hakobench sprite examples/santa_claus.json \
 * `examples/santa_claus.json` — ローポリ・サンタ＆プレゼント袋（`walk` アニメ付き）
 * `examples/reindeer_sleigh.json` — 赤鼻のトナカイ＆プレゼント積載ソリ（`trot` アニメ付き）
 * `examples/xmas_tree_lantern.json` — 角丸雪台座＋オーナメント付きツリー＆揺れる六角ランタン（`glow_sway` アニメ付き）
+* `examples/brick_shop.json` — レンガの店（`extrude` の切妻屋根と階段、`pattern` の壁・扉・日よけ・舗装、`repeat` の街灯と散らばった木箱。`render --lit` で見るのがおすすめ）
 
 ```sh
 hakobench build examples/santa_claus.json \
@@ -155,7 +158,7 @@ hakobench build examples/santa_claus.json \
   --strict
 ```
 
-`santa_claus`・`reindeer_sleigh`・`xmas_tree_lantern` の 3 体は Pyxel 向けで、`--preset pyxel --strict` を通ります。ほかの 4 体は汎用のモデル（三角形 約 2,300〜3,000）なので、`--strict` は通りますが、Pyxel 向けの警告（三角形 1,000 以下のおすすめなど）が出ます。
+`santa_claus`・`reindeer_sleigh`・`xmas_tree_lantern` の 3 体は Pyxel 向けで、`--preset pyxel --strict` を通ります。ほかのキャラクター 4 体は汎用のモデル（三角形 約 2,300〜3,000）なので、`--strict` は通りますが、Pyxel 向けの警告（三角形 1,000 以下のおすすめなど）が出ます。`brick_shop` は `--strict` を通ります。`--preset pyxel` では、模様のアトラスが 512 px で Pyxel のおすすめ（256 px 以下）より大きいという警告が出ます。
 
 ---
 

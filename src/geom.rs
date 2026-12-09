@@ -1085,3 +1085,218 @@ mod tests {
         assert!(vol > 0.0, "mirrored mesh should retain positive signed volume, got {vol}");
     }
 }
+
+/// Most points an `extrude` profile may have.
+pub const MAX_EXTRUDE_POINTS: usize = 256;
+
+fn cross2(o: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
+    (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+}
+
+fn segments_cross(p1: [f64; 2], p2: [f64; 2], q1: [f64; 2], q2: [f64; 2]) -> bool {
+    let d1 = cross2(q1, q2, p1);
+    let d2 = cross2(q1, q2, p2);
+    let d3 = cross2(p1, p2, q1);
+    let d4 = cross2(p1, p2, q2);
+    ((d1 > 1e-12 && d2 < -1e-12) || (d1 < -1e-12 && d2 > 1e-12))
+        && ((d3 > 1e-12 && d4 < -1e-12) || (d3 < -1e-12 && d4 > 1e-12))
+}
+
+/// Ear-clipping triangulation of a simple counter-clockwise polygon.
+fn ear_clip(pts: &[[f64; 2]]) -> Vec<[usize; 3]> {
+    let mut idx: Vec<usize> = (0..pts.len()).collect();
+    let mut tris = Vec::with_capacity(pts.len().saturating_sub(2));
+    while idx.len() > 3 {
+        let n = idx.len();
+        let mut clipped = false;
+        for i in 0..n {
+            let (ia, ib, ic) = (idx[(i + n - 1) % n], idx[i], idx[(i + 1) % n]);
+            let (a, b, c) = (pts[ia], pts[ib], pts[ic]);
+            if cross2(a, b, c) <= 1e-12 {
+                continue; // reflex or flat corner
+            }
+            let inside = idx.iter().any(|&j| {
+                if j == ia || j == ib || j == ic {
+                    return false;
+                }
+                let p = pts[j];
+                cross2(a, b, p) >= -1e-12 && cross2(b, c, p) >= -1e-12 && cross2(c, a, p) >= -1e-12
+            });
+            if inside {
+                continue;
+            }
+            tris.push([ia, ib, ic]);
+            idx.remove(i);
+            clipped = true;
+            break;
+        }
+        if !clipped {
+            // Only flat corners are left (collinear points): drop the flattest one.
+            let n = idx.len();
+            let flat = (0..n)
+                .min_by(|&x, &y| {
+                    let ax = cross2(pts[idx[(x + n - 1) % n]], pts[idx[x]], pts[idx[(x + 1) % n]]).abs();
+                    let ay = cross2(pts[idx[(y + n - 1) % n]], pts[idx[y]], pts[idx[(y + 1) % n]]).abs();
+                    ax.total_cmp(&ay)
+                })
+                .unwrap_or(0);
+            idx.remove(flat);
+        }
+    }
+    if idx.len() == 3 && cross2(pts[idx[0]], pts[idx[1]], pts[idx[2]]).abs() > 1e-12 {
+        tris.push([idx[0], idx[1], idx[2]]);
+    }
+    tris
+}
+
+/// Extrudes a flat outline into a solid (roof gables, stairs, L-shaped walls, signs).
+///
+/// `profile` points are `[a, b]` in the plane across `axis`: `z` → `(x, y)`, `x` → `(z, y)`,
+/// `y` → `(x, z)`. They are relative to `pos`; the solid runs from `pos` for `depth` along +axis.
+pub fn gen_extrude(
+    pos: [f64; 3],
+    profile: &[[f64; 2]],
+    depth: f64,
+    axis: char,
+) -> Result<RawMesh, String> {
+    let mut pts: Vec<[f64; 2]> = Vec::with_capacity(profile.len());
+    for &p in profile {
+        if !p[0].is_finite() || !p[1].is_finite() {
+            return Err("profile has a non-finite number".to_string());
+        }
+        if pts.last().is_some_and(|q: &[f64; 2]| (q[0] - p[0]).abs() < 1e-9 && (q[1] - p[1]).abs() < 1e-9) {
+            continue;
+        }
+        pts.push(p);
+    }
+    if pts.len() > 1 {
+        let (f, l) = (pts[0], pts[pts.len() - 1]);
+        if (f[0] - l[0]).abs() < 1e-9 && (f[1] - l[1]).abs() < 1e-9 {
+            pts.pop();
+        }
+    }
+    if pts.len() < 3 {
+        return Err("profile needs at least 3 different points".to_string());
+    }
+    if pts.len() > MAX_EXTRUDE_POINTS {
+        return Err(format!("profile has {} points (max {MAX_EXTRUDE_POINTS})", pts.len()));
+    }
+    if !(depth.is_finite() && depth > 0.0) {
+        return Err("'depth' must be a positive number".to_string());
+    }
+    let n = pts.len();
+    for i in 0..n {
+        for j in (i + 1)..n {
+            if j == i + 1 || (i == 0 && j == n - 1) {
+                continue;
+            }
+            if segments_cross(pts[i], pts[(i + 1) % n], pts[j], pts[(j + 1) % n]) {
+                return Err(format!(
+                    "profile edges {i}-{} and {j}-{} cross; the outline must not cross itself",
+                    (i + 1) % n,
+                    (j + 1) % n
+                ));
+            }
+        }
+    }
+    let area2: f64 = (0..n)
+        .map(|i| {
+            let (a, b) = (pts[i], pts[(i + 1) % n]);
+            a[0] * b[1] - b[0] * a[1]
+        })
+        .sum();
+    if area2.abs() < 1e-9 {
+        return Err("profile has no area (all points on one line)".to_string());
+    }
+    if area2 < 0.0 {
+        pts.reverse();
+    }
+
+    let place = |p: [f64; 2], t: f64| -> [f64; 3] {
+        match axis {
+            'x' => [pos[0] + t, pos[1] + p[1], pos[2] + p[0]],
+            'y' => [pos[0] + p[0], pos[1] + t, pos[2] + p[1]],
+            _ => [pos[0] + p[0], pos[1] + p[1], pos[2] + t],
+        }
+    };
+    let mut verts = Vec::with_capacity(n * 2);
+    for &p in &pts {
+        verts.push(place(p, 0.0));
+    }
+    for &p in &pts {
+        verts.push(place(p, depth));
+    }
+    let n32 = n as u32;
+    let mut tris: Vec<[u32; 3]> = Vec::new();
+    for [a, b, c] in ear_clip(&pts) {
+        let (a, b, c) = (a as u32, b as u32, c as u32);
+        tris.push([a, c, b]);
+        tris.push([a + n32, b + n32, c + n32]);
+    }
+    for i in 0..n32 {
+        let j = (i + 1) % n32;
+        tris.push([i, j, j + n32]);
+        tris.push([i, j + n32, i + n32]);
+    }
+
+    // Make every face point outward whatever the axis handedness.
+    let vol: f64 = tris
+        .iter()
+        .map(|&[a, b, c]| {
+            let (pa, pb, pc) = (verts[a as usize], verts[b as usize], verts[c as usize]);
+            pa[0] * (pb[1] * pc[2] - pb[2] * pc[1]) - pa[1] * (pb[0] * pc[2] - pb[2] * pc[0])
+                + pa[2] * (pb[0] * pc[1] - pb[1] * pc[0])
+        })
+        .sum();
+    if vol < 0.0 {
+        for t in &mut tris {
+            t.swap(1, 2);
+        }
+    }
+    Ok(RawMesh { verts, tris })
+}
+
+#[cfg(test)]
+mod extrude_tests {
+    use super::*;
+
+    fn volume(m: &RawMesh) -> f64 {
+        m.tris
+            .iter()
+            .map(|&[a, b, c]| {
+                let (pa, pb, pc) = (m.verts[a as usize], m.verts[b as usize], m.verts[c as usize]);
+                (pa[0] * (pb[1] * pc[2] - pb[2] * pc[1]) - pa[1] * (pb[0] * pc[2] - pb[2] * pc[0])
+                    + pa[2] * (pb[0] * pc[1] - pb[1] * pc[0]))
+                    / 6.0
+            })
+            .sum()
+    }
+
+    #[test]
+    fn test_extrude_gable_stairs_and_axes() {
+        // Gable roof: triangle 16 wide, 6 tall, 20 deep -> volume 960.
+        let roof = gen_extrude([0.0; 3], &[[-8.0, 0.0], [8.0, 0.0], [0.0, 6.0]], 20.0, 'z').unwrap();
+        assert!((volume(&roof) - 960.0).abs() < 1e-6);
+        // Clockwise input and other axes give the same outward solid.
+        for axis in ['x', 'y', 'z'] {
+            let m = gen_extrude([1.0, 2.0, 3.0], &[[0.0, 6.0], [8.0, 0.0], [-8.0, 0.0]], 20.0, axis).unwrap();
+            assert!((volume(&m) - 960.0).abs() < 1e-6, "axis {axis}");
+        }
+        // Concave stairs (3 steps of 4x2): area 4*2 + 4*4 + 4*6 = 48, depth 10 -> 480.
+        let stairs = [
+            [0.0, 0.0], [12.0, 0.0], [12.0, 6.0], [8.0, 6.0], [8.0, 4.0], [4.0, 4.0], [4.0, 2.0], [0.0, 2.0],
+        ];
+        let m = gen_extrude([0.0; 3], &stairs, 10.0, 'x').unwrap();
+        assert!((volume(&m) - 480.0).abs() < 1e-6, "{}", volume(&m));
+        assert_eq!(m.tris.len(), 2 * 6 + 2 * 8);
+    }
+
+    #[test]
+    fn test_extrude_rejects_bad_profiles() {
+        assert!(gen_extrude([0.0; 3], &[[0.0, 0.0], [1.0, 1.0]], 2.0, 'z').is_err());
+        assert!(gen_extrude([0.0; 3], &[[0.0, 0.0], [1.0, 1.0], [2.0, 2.0]], 2.0, 'z').unwrap_err().contains("no area"));
+        let bow = [[0.0, 0.0], [4.0, 4.0], [4.0, 0.0], [0.0, 4.0]];
+        assert!(gen_extrude([0.0; 3], &bow, 2.0, 'z').unwrap_err().contains("cross"));
+        assert!(gen_extrude([0.0; 3], &[[0.0, 0.0], [4.0, 0.0], [0.0, 4.0]], 0.0, 'z').is_err());
+    }
+}

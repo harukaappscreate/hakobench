@@ -11,8 +11,10 @@ mod input;
 mod math;
 mod media_match;
 mod model;
+mod pattern;
 mod project;
 mod render;
+mod repeat;
 mod spec_cmd;
 mod sprite;
 mod uv_pack;
@@ -79,10 +81,10 @@ hakobench - headless 3D box & low-poly modeler, rigid animation, and UV projecti
 USAGE:
   hakobench spec    [--schema]
   hakobench build   <input.json|-> [--glb out.glb] [--bbmodel out.bbmodel] [--render out.png]
-                    [--strip anim:4:out.png] [--views 4|6|ref] [--outline auto|on|off] [--bones] [--size 512] [--preset pyxel] [--strict]
+                    [--strip anim:4:out.png] [--views 4|6|ref] [--lit] [--outline auto|on|off] [--bones] [--size 512] [--preset pyxel] [--strict]
   hakobench convert <in.bbmodel> -o <out.glb> [--preset pyxel]
   hakobench render  <in.json|in.bbmodel> -o <out.png> [--views 4|6|ref] [--anim <name>] [--time <sec>]
-                    [--frames N] [--outline auto|on|off] [--bones] [--size 512] [--preset pyxel]
+                    [--frames N] [--lit] [--outline auto|on|off] [--bones] [--size 512] [--preset pyxel]
   hakobench inspect <in.json|in.bbmodel> [--preset pyxel]
   hakobench lint    <in.json|in.bbmodel> [--preset pyxel] [--strict]
   hakobench match   <media.(png|jpg|jpeg|mp4|mov|webm)> [<in.json|in.bbmodel>]
@@ -238,6 +240,7 @@ fn cmd_build(args: &[String]) -> Result<(), String> {
                 render_opts.outline = parse_outline_mode(val)?;
             }
             "--bones" => render_opts.show_bones = true,
+            "--lit" => render_opts.lit = true,
             "--views" => {
                 i += 1;
                 let val = args
@@ -472,6 +475,7 @@ fn cmd_render(args: &[String]) -> Result<(), String> {
                 opts.outline = parse_outline_mode(val)?;
             }
             "--bones" => opts.show_bones = true,
+            "--lit" => opts.lit = true,
             "--size" => {
                 i += 1;
                 let val = args
@@ -746,6 +750,7 @@ fn cmd_project(args: &[String]) -> Result<(), String> {
         time: 0.0,
         show_bones: false,
         outline: OutlineMode::Auto,
+        lit: false,
     };
 
     let mut i = 0;

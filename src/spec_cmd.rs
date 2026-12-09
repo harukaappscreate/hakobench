@@ -35,12 +35,12 @@ JSON Input Schema:
 
 Keys (positions and sizes in units; angles in degrees):
 - part: `name` (unique), `group`, `color` or `material` (palette key or "#rrggbb"), `shape` (default `cube`), `rot: [x,y,z]` around `pivot: [x,y,z]` (default: part center), `cubes` and `parts` arrays both work.
-- where a part goes: cube `from` + `size` (or `from` + `to`); cylinder/cone/capsule/lathe `pos` = bottom center; sphere/torus `pos` = center (torus lies flat around +Y); tube/strand `points` are absolute; any shape can use `anchor` instead.
+- where a part goes: cube `from` + `size` (or `from` + `to`); cylinder/cone/capsule/lathe `pos` = bottom center; extrude `pos` = outline origin; sphere/torus `pos` = center (torus lies flat around +Y); tube/strand `points` are absolute; any shape can use `anchor` instead.
 - group: `name`, `parent` (group name), `pivot`, `rot`. Animation tracks are keyed by group name.
 - faces (plain cube, `bevel: 0`): keys `north` (front), `south`, `east`, `west`, `up`, `down`. Value = palette key, `"none"`/null (hidden), or `{ "fill": key, "dots": [[x,y,key],...], "grid": ["ab.", ...], "legend": { "a": key }, "hide": false }` (`.` or space = no paint).
 - face paint direction: every face reads correctly when seen from outside: `grid` row 0 = top, column 0 = left (north/south/east/west seen from that side; `up` seen from above with the north edge at the top; `down` seen from below with the south edge at the top). A `mirror_x` copy gets mirrored paint (text reads backwards): paint signs on both sides instead. Face resolution = the `grid` size (any size; use it for text); without `grid`, `dots` fit the face size in units (1 px per unit). `faces` on a beveled cube or another shape are ignored (`lint` warns `faces_ignored`).
 - see-through: a color with alpha (`#rrggbbaa`, e.g. glass `#aaddff55`) is exported as glTF `BLEND` and does not hide parts behind it in `lint` (`render`/`sprite` previews draw it opaque).
-- ground: y = 0 is the floor. `lint` counts parts resting on it as connected and warns `below_ground` if anything is lower. Big scenes: when faces would overflow a 1024 px atlas, unpainted faces share one small swatch per color automatically.
+- ground: y = 0 is the floor. `lint` counts parts resting on it as connected and warns `below_ground` if anything is lower. Big scenes: when faces would overflow a 1024 px atlas, unpainted faces share one small swatch per color, identical painted faces share space, and the atlas may grow to 4096 px automatically.
 - animation: `length` (sec), `loop`: `loop` | `hold` | `once` (default), `interp`: `linear` (default) | `step` | `catmullrom` (also per track), `snapping` (fps, default 24); each track has optional `pos` / `rot` / `scale` lists of `[time, [x,y,z]]`.
 
 Shapes (`parts` or `cubes`):
@@ -50,25 +50,30 @@ Shapes (`parts` or `cubes`):
 - capsule: `r`, `h`, `seg`, `rings`.
 - torus: `r_major`, `r_minor`, `seg`, `tube_seg`.
 - lathe: `profile: [[r,y],...]`, `seg`.
+- extrude: flat outline made solid; `profile: [[a,b],...]` (must not cross itself), `depth`, `axis`: `z` (default; outline in x/y, e.g. a gable or stairs seen from the side) | `x` (outline in z/y) | `y` (outline in x/z = floor plan, walls go up). Runs from `pos` for `depth` along +axis.
 - tube: `points: [[x,y,z],...]`, `r` or `radii:[...]`, `seg`, `caps`.
 - strand: flat crescent/diamond ribbon/hair lock; `points: [[x,y,z],...]`, `widths`/`w`, optional `thickness`/`t`, `twist`, `orient_center: [cx,cy,cz]`, `cross: crescent|diamond`, `subdiv: 1..4`, `caps`.
+Shape picks: gable/sloped roofs, stairs, L-shaped walls, signs with a shape = `extrude`; pots, poles, domes, round towers = `lathe`; pipes, bent rails, cables, handrails = `tube` (points follow the curve); cloth strips, banners, hair = `strand`.
 Limits: `seg` <= 256, `rings` <= 128, `tube_seg` <= 128, 200k triangles per part, 1M low-poly triangles per model.
 Options: `smooth: true|false`, `scale: [sx,sy,sz]`, `anchor: {above|below|front|back|left|right, gap, offset}`, `mirror_x: "copy_name"`.
 - `mirror_x` goes on ONE fully defined part and ALSO makes its X-mirrored copy named "copy_name" (e.g. on `eye_r`: `"mirror_x": "eye_l"`, and write no `eye_l` entry). It never copies from another part. In a group whose pivot x is not 0, the value names the mirrored group (made if missing) and the copy is named `copy_name_box` / `copy_name_mesh`.
+- `repeat` (any part, not with `anchor`; max 1000 copies; copies are named `name`, `name_2`, `name_3`, ...): line `{ "count": 5, "step": [dx,dy,dz] }`; grid `{ "grid": [nx,nz] or [nx,ny,nz], "step": [dx,dy,dz] }`; circle `{ "circle": 8, "center": [x,y,z], "arc": 360 }` (copies turn around the vertical axis through `center`); scatter `{ "scatter": 20, "area": [[x0,z0],[x1,z1]], "seed": 1, "min_gap": 4, "random_turn": true, "origin": [x,y,z] }` (`origin` = the point of the object moved onto each random spot). For an object made of several parts (pole + lamp), give every part the same `repeat`.
+- `pattern` (plain cubes): texture written in JSON, on the part (all faces) or inside one face (`"faces": { "up": { "pattern": {...} } }`); a face with `grid`/`dots` keeps its own paint. `{ "type": "brick" | "tile" | "plank" | "stripe" | "noise", "colors": [lines-or-base, fill, more fills...], "cell": [w,h] units (brick 4x2, tile 4x4, plank 16x2, stripe width 2), "res": 1..8 px per unit (default 2), "seed": 1, "dir": "vertical" | "horizontal" (stripe), "amount": 0..1 (noise speckles) }`. brick/tile/plank: first color = mortar/grout/seams, the rest vary per brick/tile/board.
 
 Zero-Vision Diagnostics:
 - `lint` detects `hidden_part`, `mostly_buried`, `low_contrast_adjacent`, `pyxel_color_collision`, and fails on occluded `expect_visible`.
 - `inspect [--preset pyxel]` reports `visual` (`front_aspect_wh`, `front_symmetry_x`, `hidden_parts`, `occluded_front_parts`, `low_contrast_pairs`, per-part `views`/`front_vis`).
 
 Commands:
-  hakobench build <in.json|-> [--glb out.glb] [--bbmodel out.bbmodel] [--render out.png] [--strip anim:4:out.png] [--outline auto|on|off] [--bones] [--preset pyxel] [--strict]
-  hakobench render <in.json|in.bbmodel> -o <out.png> [--views 4|6|ref] [--anim name] [--time sec] [--frames N] [--outline auto|on|off] [--bones] [--size 512]
+  hakobench build <in.json|-> [--glb out.glb] [--bbmodel out.bbmodel] [--render out.png] [--strip anim:4:out.png] [--lit] [--outline auto|on|off] [--bones] [--preset pyxel] [--strict]
+  hakobench render <in.json|in.bbmodel> -o <out.png> [--views 4|6|ref] [--lit] [--anim name] [--time sec] [--frames N] [--outline auto|on|off] [--bones] [--size 512]
   hakobench inspect <in.json|in.bbmodel> [--preset pyxel]
   hakobench lint <in.json|in.bbmodel> [--preset pyxel] [--strict]
   hakobench convert <in.bbmodel> -o <out.glb> [--preset pyxel]
   hakobench match <media.(png|jpg|jpeg|mp4|mov|webm)> [<in.json|in.bbmodel>] [--layout auto|2x2|single] [--frames N] [--times t0,t1,t2,t3] [--sheet out.png] [--diff out.png] [--preset pyxel]
   hakobench project <media.(png|jpg|jpeg)> <in.json|in.bbmodel> [--mode auto|front|front-back|4view] [--bake atlas|direct] [--fit bbox|height] [--align on|off] [--erode 2] [--atlas-size 1024] [--parts a,b] [--exclude-parts a,b] [--occluder-pad 0] [--color-guard 0] [--guard-exempt a,b] [--glb out.glb] [--bbmodel out.bbmodel] [--render out.png] [--atlas out_atlas.png]
   hakobench sprite  <in.json|in.bbmodel|-> -o <out.png> [--cell 32|WxH] [--view front|side|topdown|iso] [--dirs 1|2|4|8] [--anim name [--frames 4] | --anims a:4,b:6] [--cols N] [--outline off|black|dark] [--inner-outline off|dark|black] [--shade smooth|toon|flat] [--ssaa 1|2] [--palette none|auto16|auto32|pyxel16|file.hex] [--bg transparent|#RRGGBB] [--atlas-format aseprite|autosprite] [--gif preview.gif]
+  render notes: `--lit` adds a sun with cast shadows and a ground plane to judge the finished look (preview only; the GLB is not changed). Without it the flat, fast render is used.
   sprite notes: best for 32-96 px game sprites; `--ssaa 2` is the default for cells <= 128 px (keeps thin swords/tails connected); atlas JSON defaults to Aseprite array (`duration` in ms, `frameTags`).
 Sheet layouts: `render --views 4` = TL ISO, TR FRONT, BL SIDE, BR TOP (`--views 6`: ISO FRONT BACK / RIGHT LEFT TOP); these are check sheets, never references. `project`/`match` read a 2x2 reference = TL FRONT, TR BACK, BL/BR RIGHT/LEFT (side order auto-detected). `render --views ref` writes exactly that layout (rest pose, flat #E6E6E6 background, no labels) for render -> repaint -> project.
 "##
@@ -81,6 +86,21 @@ pub fn json_schema() -> Value {
         "type": "array",
         "items": { "type": "array", "prefixItems": [{ "type": "number" }, vec3.clone()], "minItems": 2, "maxItems": 2 }
     });
+    let pattern = json!({
+        "type": "object",
+        "description": "Texture written in JSON for plain cube faces.",
+        "additionalProperties": false,
+        "properties": {
+            "type": { "enum": ["brick", "tile", "plank", "stripe", "noise"] },
+            "colors": { "type": "array", "items": { "type": "string" }, "minItems": 2 },
+            "cell": { "type": "array", "items": { "type": "number", "exclusiveMinimum": 0 }, "minItems": 1, "maxItems": 2 },
+            "res": { "type": "integer", "minimum": 1, "maximum": 8 },
+            "seed": { "type": "integer", "minimum": 0 },
+            "dir": { "enum": ["vertical", "horizontal"] },
+            "amount": { "type": "number", "minimum": 0, "maximum": 1 }
+        },
+        "required": ["type", "colors"]
+    });
     let face = json!({
         "oneOf": [
             { "type": "null" },
@@ -92,7 +112,8 @@ pub fn json_schema() -> Value {
                     "dots": { "type": "array", "items": { "type": "array", "description": "[x, y, color]" } },
                     "grid": { "type": "array", "items": { "type": "string" }, "description": "rows; '.' or space = no paint" },
                     "legend": { "type": "object", "additionalProperties": { "type": "string" } },
-                    "hide": { "type": "boolean" }
+                    "hide": { "type": "boolean" },
+                    "pattern": pattern.clone()
                 }
             }
         ]
@@ -178,7 +199,7 @@ pub fn json_schema() -> Value {
                 "type": "object",
                 "properties": {
                     "name": { "type": "string" },
-                    "shape": { "enum": ["cube", "cylinder", "cone", "sphere", "capsule", "torus", "lathe", "tube", "strand"] },
+                    "shape": { "enum": ["cube", "cylinder", "cone", "sphere", "capsule", "torus", "lathe", "extrude", "tube", "strand"] },
                     "group": { "type": "string" },
                     "color": { "type": "string" },
                     "material": { "type": "string" },
@@ -234,7 +255,29 @@ pub fn json_schema() -> Value {
                     "twist": { "type": "array", "items": { "type": "number" } },
                     "orient_center": vec3.clone(),
                     "cross": { "enum": ["crescent", "diamond"] },
-                    "subdiv": { "type": "integer", "minimum": 1, "maximum": 4 }
+                    "subdiv": { "type": "integer", "minimum": 1, "maximum": 4 },
+                    "depth": { "type": "number", "exclusiveMinimum": 0, "description": "extrude: thickness along +axis" },
+                    "axis": { "enum": ["x", "y", "z"], "description": "extrude: direction (default z)" },
+                    "repeat": {
+                        "type": "object",
+                        "description": "Copies in a line (count+step), grid (grid+step), circle (circle, center, arc) or scatter (scatter, area, seed, min_gap, random_turn, origin). Exactly one mode.",
+                        "additionalProperties": false,
+                        "properties": {
+                            "count": { "type": "integer", "minimum": 1 },
+                            "step": vec3.clone(),
+                            "grid": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "minItems": 2, "maxItems": 3 },
+                            "circle": { "type": "integer", "minimum": 1 },
+                            "center": vec3.clone(),
+                            "arc": { "type": "number", "exclusiveMinimum": 0, "maximum": 360 },
+                            "scatter": { "type": "integer", "minimum": 1 },
+                            "area": { "type": "array", "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }, "minItems": 2, "maxItems": 2 },
+                            "seed": { "type": "integer", "minimum": 0 },
+                            "min_gap": { "type": "number", "minimum": 0 },
+                            "random_turn": { "type": "boolean" },
+                            "origin": vec3.clone()
+                        }
+                    },
+                    "pattern": pattern.clone()
                 },
                 "required": ["name"]
             }

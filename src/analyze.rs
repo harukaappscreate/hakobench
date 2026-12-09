@@ -724,6 +724,126 @@ mod tests {
     use super::*;
     use crate::input::parse_ai_json;
 
+    fn box_of<'a>(boxes: &'a [PartBox], name: &str) -> &'a PartBox {
+        boxes.iter().find(|b| b.name == name).unwrap_or_else(|| panic!("no part {name}"))
+    }
+
+    fn center(b: &PartBox) -> [f64; 3] {
+        [(b.min[0] + b.max[0]) / 2.0, (b.min[1] + b.max[1]) / 2.0, (b.min[2] + b.max[2]) / 2.0]
+    }
+
+    #[test]
+    fn test_repeat_line_grid_circle_scatter() {
+        let pole = |rep: &str| {
+            format!(
+                r##"{{ "name": "poles", "palette": {{ "g": "#777777", "w": "#bbbbbb" }}, "parts": [
+                  {{ "name": "pole", "shape": "cylinder", "pos": [20, 0, 0], "r": 1, "h": 20, "color": "g", "repeat": {rep} }},
+                  {{ "name": "arm", "from": [20, 17, -4], "size": [2, 1, 8], "color": "w", "repeat": {rep} }}
+                ] }}"##
+            )
+        };
+        // Line: 5 copies 30 units apart along X.
+        let m = parse_ai_json(&pole(r#"{ "count": 5, "step": [30, 0, 0] }"#), false).unwrap();
+        let boxes = compute_part_aabbs(&m);
+        assert_eq!(boxes.len(), 10);
+        assert!((center(box_of(&boxes, "arm_5"))[0] - 141.0).abs() < 1e-6);
+
+        // Grid 3 x 2 on X/Z.
+        let m = parse_ai_json(&pole(r#"{ "grid": [3, 2], "step": [30, 0, 40] }"#), false).unwrap();
+        let boxes = compute_part_aabbs(&m);
+        assert_eq!(boxes.len(), 12);
+        let c = center(box_of(&boxes, "pole_6"));
+        assert!((c[0] - 80.0).abs() < 1e-6 && (c[2] - 40.0).abs() < 1e-6, "{c:?}");
+
+        // Circle: 4 copies around the origin; the 2nd one is turned 90 degrees.
+        let m = parse_ai_json(&pole(r#"{ "circle": 4 }"#), false).unwrap();
+        let boxes = compute_part_aabbs(&m);
+        let arm2 = box_of(&boxes, "arm_2");
+        let c = center(arm2);
+        assert!(c[0].abs() < 1e-6 && (c[1] - 17.5).abs() < 1e-6 && (c[2] + 21.0).abs() < 1e-6, "{c:?}");
+        assert!(((arm2.max[0] - arm2.min[0]) - 8.0).abs() < 1e-6, "arm turned with the pole");
+        let report = lint_model(&m, false);
+        assert!(!codes(&report).contains(&"floating_part".to_string()), "{:?}", codes(&report));
+
+        // Scatter with random turns: every arm stays at the same distance from its pole.
+        let m = parse_ai_json(
+            &pole(r#"{ "scatter": 12, "area": [[-200, -200], [200, 200]], "seed": 3, "min_gap": 30, "random_turn": true, "origin": [20, 0, 0] }"#),
+            false,
+        )
+        .unwrap();
+        let boxes = compute_part_aabbs(&m);
+        for k in 1..=12 {
+            let (pn, an) = if k == 1 {
+                ("pole".to_string(), "arm".to_string())
+            } else {
+                (format!("pole_{k}"), format!("arm_{k}"))
+            };
+            let pc = center(box_of(&boxes, &pn));
+            let ac = center(box_of(&boxes, &an));
+            let d = ((pc[0] - ac[0]).powi(2) + (pc[2] - ac[2]).powi(2)).sqrt();
+            assert!((d - 1.0).abs() < 1e-6, "copy {k}: {d}");
+        }
+        // Same seed, same result.
+        let again = parse_ai_json(
+            &pole(r#"{ "scatter": 12, "area": [[-200, -200], [200, 200]], "seed": 3, "min_gap": 30, "random_turn": true, "origin": [20, 0, 0] }"#),
+            false,
+        )
+        .unwrap();
+        assert_eq!(compute_part_aabbs(&again).len(), boxes.len());
+        assert_eq!(
+            center(box_of(&compute_part_aabbs(&again), "arm_7")),
+            center(box_of(&boxes, "arm_7"))
+        );
+
+        // Mistakes are explained.
+        let both = r##"{ "name": "x", "parts": [ { "name": "a", "from": [0,0,0], "size": [1,1,1] },
+            { "name": "b", "anchor": { "above": "a" }, "size": [1,1,1], "repeat": { "count": 2, "step": [2,0,0] } } ] }"##;
+        assert!(parse_ai_json(both, false).unwrap_err().contains("both 'repeat' and 'anchor'"));
+        let two = r##"{ "name": "x", "parts": [ { "name": "a", "from": [0,0,0], "size": [1,1,1],
+            "repeat": { "count": 2, "circle": 3, "step": [2,0,0] } } ] }"##;
+        assert!(parse_ai_json(two, false).unwrap_err().contains("exactly one"));
+        let many = r##"{ "name": "x", "parts": [ { "name": "a", "from": [0,0,0], "size": [1,1,1],
+            "repeat": { "grid": [100, 20], "step": [2,0,2] } } ] }"##;
+        assert!(parse_ai_json(many, false).unwrap_err().contains("max 1000"));
+    }
+
+    #[test]
+    fn test_patterns_on_cubes_and_big_pattern_scene() {
+        let src = r##"{ "name": "shop", "palette": { "mortar": "#d8d2c4", "brick": "#a04a32", "brick2": "#8c3f2b", "grout": "#e8e8e8", "tile": "#5b6c8f" },
+            "parts": [
+              { "name": "wall", "from": [-16, 0, -8], "size": [32, 24, 16],
+                "pattern": { "type": "brick", "colors": ["mortar", "brick", "brick2"] },
+                "faces": { "up": { "pattern": { "type": "tile", "colors": ["grout", "tile"], "cell": [4, 4] } } } }
+            ] }"##;
+        let model = parse_ai_json(src, false).unwrap();
+        let cube = &model.cubes[0];
+        // North face: 32 x 24 units at 2 px per unit.
+        let n = cube.faces[FaceDir::North as usize].unwrap();
+        assert_eq!((n.uv[2] - n.uv[0], n.uv[3] - n.uv[1]), (64.0, 48.0));
+        let report = lint_model(&model, false);
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
+        assert!(!codes(&report).contains(&"uv_overlap".to_string()));
+
+        // A face cannot mix pattern and grid; beveled cubes report the ignored pattern.
+        let both = src.replace(r#""cell": [4, 4] }"#, r#""cell": [4, 4] }, "grid": ["ab"]"#);
+        assert!(parse_ai_json(&both, false).unwrap_err().contains("use one of them"));
+        let bev = r##"{ "name": "b", "parts": [ { "name": "b", "from": [0,0,0], "size": [8,8,8], "bevel": 1,
+            "pattern": { "type": "noise", "colors": ["#777777", "#555555"] } } ] }"##;
+        let report = lint_model(&parse_ai_json(bev, false).unwrap(), false);
+        assert!(report.warnings.iter().any(|w| w.code == "faces_ignored" && w.message.starts_with("pattern on 'b'")));
+
+        // 300 brick shops: identical walls share atlas rectangles, so the street still builds.
+        let shop = r#"{ "name": "s", "from": [0, 0, 0], "size": [64, 48, 48], "color": "brick",
+            "pattern": { "type": "brick", "colors": ["mortar", "brick", "brick2"], "res": 2 },
+            "repeat": { "grid": [20, 15], "step": [80, 0, 80] } }"#;
+        let street = format!(
+            r##"{{ "name": "street", "palette": {{ "mortar": "#d8d2c4", "brick": "#a04a32", "brick2": "#8c3f2b" }}, "parts": [{shop}] }}"##
+        );
+        let model = parse_ai_json(&street, false).expect("pattern street builds");
+        assert_eq!(model.cubes.len(), 300);
+        assert!(model.textures[0].width <= 4096);
+    }
+
     fn codes(report: &LintReport) -> Vec<String> {
         report.warnings.iter().map(|w| w.code.clone()).collect()
     }
