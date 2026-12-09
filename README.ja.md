@@ -11,6 +11,10 @@ UI・Electron・GPU を使わず、単体 CLI で完結する **AI エージェ�
 
 > **互換表記について**：本ツールが出力・読み込みする `.bbmodel` / `.glb` はフォーマット互換の非公式独立実装であり、`hakobench` は Blockbench プロジェクトとは無関係です。
 
+![examples/ の見本 8 体を hakobench render --lit で描いたもの](docs/examples.png)
+
+*[`examples/`](examples/) の見本 8 体を、`hakobench render --views 4 --lit` 自身で描いたもの（それぞれ斜め上から見た絵だけを並べています）。*
+
 ---
 
 ## ビルド・インストール
@@ -69,6 +73,16 @@ maturin build --release # wheel を単体で作る
 >
 > （2D ゲーム用に、任意で）そのあと `hakobench sprite` で、32px・4 方向の歩きスプライトシートと GIF も作って。
 
+### 実際の例：一言で黒猫
+
+hakobench を一度も使ったことのない AI エージェントに、新しいチャットでこれだけ頼みました。
+
+> hakobench を使って黒猫を作って。場所は *（保存先のフォルダ）*
+
+AI は自分で `hakobench spec` を読み、44 部品・11 個のボーン・`idle` / `walk` のアニメつきの JSON を書いて、`lint --strict` がエラー 0・警告 0 になるまで直しました。`.glb`、`.bbmodel`（Blockbench で開けます）、確認用の PNG も書き出しています。その JSON は手を加えずに [`examples/kuroneko.json`](examples/kuroneko.json) に入れてあります。下の絵は、その JSON を今の版で描き直したものです（`render --views 4 --lit`）。
+
+![AI が作った黒猫：斜め・正面・横・真上](docs/kuroneko_4view.png)
+
 AI がすること：
 
 1. 短い仕様（`hakobench spec`。約 1,300 語で、そのまま動く見本と全部のキーの説明つき）か、JSON Schema（`hakobench spec --schema`）を読む
@@ -123,6 +137,8 @@ hakobench sprite examples/santa_claus.json \
   -o santa_4dir.png --gif santa_4dir.gif
 ```
 
+![上のコマンドで作った、4 方向に歩くサンタ（--gif-scale 3 で 3 倍表示）](docs/santa_walk.gif)
+
 * **足元固定の正射影フレーミング**：全コマ・全方向で共通スケール＆接地揃えを行い、歩行時の上下ブレを防止。
 * **2×2 カバレッジ SSAA**：`128` px 以下では既定で `--ssaa 2` が有効になり、2 値透過のまま細い剣や尻尾・紐が点線に途切れるのを防止。
 * **出力**：Aseprite JSON array 形式（既定・`duration` ミリ秒＆`frameTags` 付き）または AutoSprite 互換 JSON（`--atlas-format autosprite`）と、依存ゼロで生成する無限ループの確認用アニメ `--gif` に対応。
@@ -146,6 +162,7 @@ hakobench sprite examples/santa_claus.json \
 * `examples/santa_claus.json` — ローポリ・サンタ＆プレゼント袋（`walk` アニメ付き）
 * `examples/reindeer_sleigh.json` — 赤鼻のトナカイ＆プレゼント積載ソリ（`trot` アニメ付き）
 * `examples/xmas_tree_lantern.json` — 角丸雪台座＋オーナメント付きツリー＆揺れる六角ランタン（`glow_sway` アニメ付き）
+* `examples/kuroneko.json` — 赤い首輪と鈴の黒猫（`idle` / `walk` アニメ付き）。AI が一言の頼みから書いたもの（[実際の例](#実際の例一言で黒猫)）
 * `examples/brick_shop.json` — レンガの店（`extrude` の切妻屋根と階段、`pattern` の壁・扉・日よけ・舗装、`repeat` の街灯と散らばった木箱。`render --lit` で見るのがおすすめ）
 
 ```sh

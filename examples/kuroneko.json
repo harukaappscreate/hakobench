@@ -1,0 +1,467 @@
+{
+  "name": "kuroneko",
+  "palette": {
+    "fur_black": { "color": "#1c1e28", "metallic": 0.04, "roughness": 0.78 },
+    "ear_inner": { "color": "#a85c70", "metallic": 0.0, "roughness": 0.85 },
+    "eye_gold": { "color": "#f5c238", "emissive": "#e8a820", "emissive_strength": 0.45, "roughness": 0.18 },
+    "pupil": { "color": "#0c0d12", "metallic": 0.05, "roughness": 0.15 },
+    "eye_shine": { "color": "#ffffff", "emissive": "#ffffff", "emissive_strength": 0.4, "roughness": 0.1 },
+    "nose_pink": { "color": "#de7a90", "metallic": 0.0, "roughness": 0.45 },
+    "whisker": { "color": "#d4dae6", "metallic": 0.1, "roughness": 0.5 },
+    "collar_red": { "color": "#c8283c", "metallic": 0.08, "roughness": 0.55 },
+    "bell_gold": { "color": "#ecc454", "metallic": 0.88, "roughness": 0.24 }
+  },
+  "groups": [
+    { "name": "root", "pivot": [0, 0, 0] },
+    { "name": "body", "parent": "root", "pivot": [0, 5.4, 0.2] },
+    { "name": "head", "parent": "body", "pivot": [0, 8.2, -3.5] },
+    { "name": "ear_l", "parent": "head", "pivot": [1.55, 11.4, -3.5] },
+    { "name": "ear_r", "parent": "head", "pivot": [-1.55, 11.4, -3.5] },
+    { "name": "leg_fl_l", "parent": "body", "pivot": [1.3, 4.7, -2.5] },
+    { "name": "leg_fl_r", "parent": "body", "pivot": [-1.3, 4.7, -2.5] },
+    { "name": "leg_bl_l", "parent": "body", "pivot": [1.4, 4.8, 2.7] },
+    { "name": "leg_bl_r", "parent": "body", "pivot": [-1.4, 4.8, 2.7] },
+    { "name": "tail_base", "parent": "body", "pivot": [0, 6.4, 3.8] },
+    { "name": "tail_tip", "parent": "tail_base", "pivot": [0, 10.6, 5.4] }
+  ],
+  "parts": [
+    {
+      "name": "torso_core",
+      "group": "body",
+      "shape": "capsule",
+      "pos": [0.0, 1.3, 0.2],
+      "r": 2.05,
+      "h": 8.6,
+      "seg": 12,
+      "rings": 4,
+      "pivot": [0.0, 5.6, 0.2],
+      "rot": [90, 0, 0],
+      "scale": [0.95, 1.0, 1.02],
+      "smooth": true,
+      "color": "fur_black"
+    },
+    {
+      "name": "chest",
+      "group": "body",
+      "shape": "sphere",
+      "pos": [0.0, 5.9, -2.9],
+      "size": [4.1, 4.1, 3.6],
+      "seg": 12,
+      "rings": 6,
+      "smooth": true,
+      "color": "fur_black"
+    },
+    {
+      "name": "haunch",
+      "group": "body",
+      "shape": "sphere",
+      "pos": [0.0, 5.7, 2.6],
+      "size": [4.3, 4.2, 4.0],
+      "seg": 12,
+      "rings": 6,
+      "smooth": true,
+      "color": "fur_black"
+    },
+    {
+      "name": "neck",
+      "group": "body",
+      "shape": "cylinder",
+      "pos": [0.0, 6.3, -3.2],
+      "r_bottom": 1.45,
+      "r_top": 1.2,
+      "h": 2.8,
+      "seg": 10,
+      "pivot": [0.0, 6.3, -3.2],
+      "rot": [-18, 0, 0],
+      "smooth": true,
+      "color": "fur_black"
+    },
+    {
+      "name": "collar_band",
+      "group": "body",
+      "shape": "torus",
+      "pos": [0.0, 7.35, -3.55],
+      "r_major": 1.48,
+      "r_minor": 0.32,
+      "seg": 14,
+      "tube_seg": 6,
+      "pivot": [0.0, 7.35, -3.55],
+      "rot": [-18, 0, 0],
+      "smooth": true,
+      "color": "collar_red"
+    },
+    {
+      "name": "collar_bell",
+      "group": "body",
+      "shape": "sphere",
+      "pos": [0.0, 6.75, -5.05],
+      "r": 0.62,
+      "seg": 10,
+      "rings": 6,
+      "smooth": true,
+      "color": "bell_gold"
+    },
+    {
+      "name": "collar_knot",
+      "group": "body",
+      "shape": "sphere",
+      "pos": [0.0, 7.75, -1.62],
+      "r": 0.42,
+      "seg": 8,
+      "rings": 4,
+      "smooth": true,
+      "color": "collar_red"
+    },
+    {
+      "name": "collar_bow_l",
+      "group": "body",
+      "shape": "cone",
+      "pos": [0.18, 7.75, -1.62],
+      "r": 0.54,
+      "h": 1.15,
+      "seg": 6,
+      "pivot": [0.18, 7.75, -1.62],
+      "rot": [18, 12, 96],
+      "smooth": false,
+      "color": "collar_red",
+      "mirror_x": "collar_bow_r"
+    },
+    {
+      "name": "head_skull",
+      "group": "head",
+      "shape": "sphere",
+      "pos": [0.0, 10.1, -3.9],
+      "size": [5.3, 4.6, 4.7],
+      "seg": 14,
+      "rings": 8,
+      "smooth": true,
+      "color": "fur_black"
+    },
+    {
+      "name": "cheek_l",
+      "group": "head",
+      "shape": "sphere",
+      "pos": [1.55, 9.25, -4.95],
+      "size": [2.4, 1.9, 2.0],
+      "seg": 10,
+      "rings": 5,
+      "smooth": true,
+      "color": "fur_black",
+      "mirror_x": "cheek_r"
+    },
+    {
+      "name": "muzzle_l",
+      "group": "head",
+      "shape": "sphere",
+      "pos": [0.46, 9.1, -6.15],
+      "size": [1.15, 0.95, 0.95],
+      "seg": 10,
+      "rings": 5,
+      "smooth": true,
+      "color": "fur_black",
+      "mirror_x": "muzzle_r"
+    },
+    {
+      "name": "chin",
+      "group": "head",
+      "shape": "sphere",
+      "pos": [0.0, 8.65, -5.85],
+      "size": [1.4, 0.85, 1.1],
+      "seg": 8,
+      "rings": 4,
+      "smooth": true,
+      "color": "fur_black"
+    },
+    {
+      "name": "nose",
+      "group": "head",
+      "shape": "sphere",
+      "pos": [0.0, 9.48, -6.68],
+      "size": [0.68, 0.46, 0.44],
+      "seg": 8,
+      "rings": 4,
+      "smooth": true,
+      "color": "nose_pink"
+    },
+    {
+      "name": "eye_l",
+      "group": "head",
+      "shape": "sphere",
+      "pos": [1.18, 10.35, -5.88],
+      "size": [1.42, 1.32, 0.72],
+      "seg": 10,
+      "rings": 6,
+      "pivot": [1.18, 10.35, -5.88],
+      "rot": [0, -18, 8],
+      "smooth": true,
+      "color": "eye_gold",
+      "mirror_x": "eye_r"
+    },
+    {
+      "name": "pupil_l",
+      "group": "head",
+      "shape": "sphere",
+      "pos": [1.22, 10.35, -6.14],
+      "size": [0.36, 1.02, 0.34],
+      "seg": 8,
+      "rings": 5,
+      "pivot": [1.22, 10.35, -6.14],
+      "rot": [0, -18, 4],
+      "smooth": true,
+      "color": "pupil",
+      "mirror_x": "pupil_r"
+    },
+    {
+      "name": "eye_shine_l",
+      "group": "head",
+      "shape": "sphere",
+      "pos": [1.42, 10.62, -6.24],
+      "r": 0.17,
+      "seg": 6,
+      "rings": 4,
+      "smooth": true,
+      "color": "eye_shine",
+      "mirror_x": "eye_shine_r"
+    },
+    {
+      "name": "whisker_top_l",
+      "group": "head",
+      "shape": "tube",
+      "points": [[0.95, 9.45, -6.25], [2.45, 9.75, -6.15], [3.95, 10.1, -5.75]],
+      "radii": [0.085, 0.07, 0.05],
+      "seg": 5,
+      "caps": true,
+      "smooth": true,
+      "color": "whisker",
+      "mirror_x": "whisker_top_r"
+    },
+    {
+      "name": "whisker_mid_l",
+      "group": "head",
+      "shape": "tube",
+      "points": [[1.0, 9.15, -6.3], [2.6, 9.18, -6.2], [4.2, 9.15, -5.8]],
+      "radii": [0.085, 0.07, 0.05],
+      "seg": 5,
+      "caps": true,
+      "smooth": true,
+      "color": "whisker",
+      "mirror_x": "whisker_mid_r"
+    },
+    {
+      "name": "whisker_bot_l",
+      "group": "head",
+      "shape": "tube",
+      "points": [[0.95, 8.85, -6.2], [2.4, 8.65, -6.1], [3.8, 8.35, -5.7]],
+      "radii": [0.085, 0.07, 0.05],
+      "seg": 5,
+      "caps": true,
+      "smooth": true,
+      "color": "whisker",
+      "mirror_x": "whisker_bot_r"
+    },
+    {
+      "name": "ear_l",
+      "group": "ear_l",
+      "shape": "cone",
+      "pos": [1.5, 11.45, -3.65],
+      "r": 1.35,
+      "h": 3.5,
+      "seg": 4,
+      "scale": [1.0, 1.0, 0.72],
+      "pivot": [1.5, 11.45, -3.65],
+      "rot": [8, 36, -16],
+      "smooth": false,
+      "color": "fur_black",
+      "mirror_x": "ear_r"
+    },
+    {
+      "name": "ear_inner_l",
+      "group": "ear_l",
+      "shape": "cone",
+      "pos": [1.46, 11.65, -4.02],
+      "r": 0.78,
+      "h": 2.55,
+      "seg": 4,
+      "scale": [0.95, 1.0, 0.55],
+      "pivot": [1.46, 11.65, -4.02],
+      "rot": [8, 36, -16],
+      "smooth": false,
+      "color": "ear_inner",
+      "mirror_x": "ear_inner_r"
+    },
+    {
+      "name": "leg_fl_l",
+      "group": "leg_fl_l",
+      "shape": "cylinder",
+      "pos": [1.3, 0.6, -2.5],
+      "r_bottom": 0.56,
+      "r_top": 0.72,
+      "h": 4.3,
+      "seg": 8,
+      "smooth": true,
+      "color": "fur_black",
+      "mirror_x": "leg_fl_r"
+    },
+    {
+      "name": "paw_fl_l",
+      "group": "leg_fl_l",
+      "shape": "sphere",
+      "pos": [1.3, 0.55, -2.85],
+      "size": [1.35, 1.1, 1.65],
+      "seg": 8,
+      "rings": 4,
+      "smooth": true,
+      "color": "fur_black",
+      "mirror_x": "paw_fl_r"
+    },
+    {
+      "name": "leg_bl_l",
+      "group": "leg_bl_l",
+      "shape": "cylinder",
+      "pos": [1.4, 0.6, 2.7],
+      "r_bottom": 0.56,
+      "r_top": 0.82,
+      "h": 4.4,
+      "seg": 8,
+      "smooth": true,
+      "color": "fur_black",
+      "mirror_x": "leg_bl_r"
+    },
+    {
+      "name": "thigh_bl_l",
+      "group": "leg_bl_l",
+      "shape": "sphere",
+      "pos": [1.42, 4.15, 2.65],
+      "size": [1.62, 2.7, 2.3],
+      "seg": 10,
+      "rings": 5,
+      "pivot": [1.42, 4.15, 2.65],
+      "rot": [10, 0, 0],
+      "smooth": true,
+      "color": "fur_black",
+      "mirror_x": "thigh_bl_r"
+    },
+    {
+      "name": "paw_bl_l",
+      "group": "leg_bl_l",
+      "shape": "sphere",
+      "pos": [1.4, 0.55, 2.35],
+      "size": [1.35, 1.1, 1.7],
+      "seg": 8,
+      "rings": 4,
+      "smooth": true,
+      "color": "fur_black",
+      "mirror_x": "paw_bl_r"
+    },
+    {
+      "name": "tail_lower",
+      "group": "tail_base",
+      "shape": "tube",
+      "points": [[0.0, 6.3, 3.8], [0.0, 7.3, 5.1], [0.0, 8.9, 5.65], [0.0, 10.6, 5.4]],
+      "radii": [0.68, 0.58, 0.52, 0.48],
+      "seg": 8,
+      "caps": true,
+      "smooth": true,
+      "color": "fur_black"
+    },
+    {
+      "name": "tail_upper",
+      "group": "tail_tip",
+      "shape": "tube",
+      "points": [[0.0, 10.5, 5.42], [0.0, 12.1, 5.15], [0.0, 13.3, 5.65], [0.0, 13.85, 6.55]],
+      "radii": [0.48, 0.44, 0.4, 0.36],
+      "seg": 8,
+      "caps": true,
+      "smooth": true,
+      "color": "fur_black"
+    }
+  ],
+  "animations": [
+    {
+      "name": "idle",
+      "length": 2.0,
+      "loop": "loop",
+      "interp": "catmullrom",
+      "tracks": {
+        "body": {
+          "pos": [[0.0, [0, 0, 0]], [1.0, [0, 0.16, 0]], [2.0, [0, 0, 0]]]
+        },
+        "head": {
+          "rot": [[0.0, [0, 0, -2]], [0.7, [-2, 4, 2]], [1.4, [1, -3, -1]], [2.0, [0, 0, -2]]]
+        },
+        "ear_l": {
+          "rot": [[0.0, [0, 0, 0]], [0.85, [0, 0, 0]], [0.95, [6, 0, -8]], [1.1, [0, 0, 0]], [2.0, [0, 0, 0]]]
+        },
+        "ear_r": {
+          "rot": [[0.0, [0, 0, 0]], [1.45, [0, 0, 0]], [1.55, [5, 0, 7]], [1.7, [0, 0, 0]], [2.0, [0, 0, 0]]]
+        },
+        "tail_base": {
+          "rot": [[0.0, [0, 0, 10]], [0.5, [4, 0, 0]], [1.0, [0, 0, -10]], [1.5, [-4, 0, 0]], [2.0, [0, 0, 10]]]
+        },
+        "tail_tip": {
+          "rot": [[0.0, [4, 0, 8]], [0.5, [0, 0, 14]], [1.0, [-4, 0, -8]], [1.5, [0, 0, -14]], [2.0, [4, 0, 8]]]
+        }
+      }
+    },
+    {
+      "name": "walk",
+      "length": 1.0,
+      "loop": "loop",
+      "interp": "catmullrom",
+      "tracks": {
+        "body": {
+          "pos": [[0.0, [0, 0, 0]], [0.25, [0, 0.35, 0]], [0.5, [0, 0, 0]], [0.75, [0, 0.35, 0]], [1.0, [0, 0, 0]]],
+          "rot": [[0.0, [0, 0, -2]], [0.5, [0, 0, 2]], [1.0, [0, 0, -2]]]
+        },
+        "head": {
+          "rot": [[0.0, [2, 0, 2]], [0.25, [-2, 0, 0]], [0.5, [2, 0, -2]], [0.75, [-2, 0, 0]], [1.0, [2, 0, 2]]]
+        },
+        "leg_fl_l": {
+          "rot": [[0.0, [24, 0, 0]], [0.5, [-24, 0, 0]], [1.0, [24, 0, 0]]]
+        },
+        "leg_fl_r": {
+          "rot": [[0.0, [-24, 0, 0]], [0.5, [24, 0, 0]], [1.0, [-24, 0, 0]]]
+        },
+        "leg_bl_l": {
+          "rot": [[0.0, [-22, 0, 0]], [0.5, [22, 0, 0]], [1.0, [-22, 0, 0]]]
+        },
+        "leg_bl_r": {
+          "rot": [[0.0, [22, 0, 0]], [0.5, [-22, 0, 0]], [1.0, [22, 0, 0]]]
+        },
+        "tail_base": {
+          "rot": [[0.0, [0, 0, 12]], [0.5, [0, 0, -12]], [1.0, [0, 0, 12]]]
+        },
+        "tail_tip": {
+          "rot": [[0.0, [6, 0, 10]], [0.5, [-6, 0, -10]], [1.0, [6, 0, 10]]]
+        }
+      }
+    }
+  ],
+  "expect_visible": {
+    "front": [
+      "head_skull",
+      "eye_l",
+      "eye_r",
+      "pupil_l",
+      "pupil_r",
+      "nose",
+      "ear_l",
+      "ear_r_mesh",
+      "ear_inner_l",
+      "ear_inner_r_mesh",
+      "collar_band",
+      "collar_bell"
+    ],
+    "any": [
+      "torso_core",
+      "tail_lower",
+      "tail_upper",
+      "paw_fl_l",
+      "paw_fl_r_mesh",
+      "paw_bl_l",
+      "paw_bl_r_mesh",
+      "whisker_mid_l",
+      "whisker_mid_r"
+    ]
+  }
+}

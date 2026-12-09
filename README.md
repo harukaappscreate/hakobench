@@ -11,6 +11,10 @@ A single-binary, **agent-first headless 3D (box + low-poly) modeler, rigid anima
 
 > **Format compatibility note**: `.bbmodel` and `.glb` import/export are independent format-compatible implementations; `hakobench` is not affiliated with the Blockbench project.
 
+![The 8 sample models in examples/, drawn by hakobench render --lit](docs/examples.png)
+
+*The 8 sample models in [`examples/`](examples/), drawn by `hakobench render --views 4 --lit` itself (only the slanted view of each is shown).*
+
 ---
 
 ## Build & Install
@@ -69,6 +73,16 @@ Example request to an agent:
 >
 > *(Optional, for 2D games)* Then also make a 32 px, 4-direction walk sprite sheet and a GIF preview with `hakobench sprite`.
 
+### A real run: one sentence, one black cat
+
+We asked an AI agent in a new chat, which had never used hakobench, only this (translated from Japanese):
+
+> Use hakobench to make a black cat. Put it in *(a folder)*.
+
+The agent read `hakobench spec` by itself, wrote a 44-part JSON with 11 bone groups and `idle` / `walk` animations, and fixed it until `lint --strict` reported 0 errors and 0 warnings. It also wrote the `.glb`, the `.bbmodel` (opens in Blockbench) and the preview PNGs. The JSON is kept unchanged as [`examples/kuroneko.json`](examples/kuroneko.json); the picture below is that JSON drawn again with the current version (`render --views 4 --lit`).
+
+![The black cat the agent made: slanted, front, side and top views](docs/kuroneko_4view.png)
+
 What the agent does:
 
 1. Reads the compact specification (`hakobench spec`, about 1,300 words, with a valid example and every key) or the JSON Schema (`hakobench spec --schema`).
@@ -123,6 +137,8 @@ hakobench sprite examples/santa_claus.json \
   -o santa_4dir.png --gif santa_4dir.gif
 ```
 
+![Santa walking in 4 directions, made by the command above (shown 3x with --gif-scale 3)](docs/santa_walk.gif)
+
 * Ground-locked orthographic framing keeps feet aligned across every direction and frame.
 * Auto `2×2` coverage SSAA (`--ssaa 2` default for `<= 128` px) prevents thin weapons, tails, or straps from breaking into dashed pixels while keeping crisp binary transparency.
 * Outputs Aseprite JSON array (`--atlas-format aseprite`, default, with millisecond `duration` and `frameTags`) or AutoSprite-compatible JSON (`--atlas-format autosprite`), plus an infinite-looping animated `--gif` preview with zero external dependencies.
@@ -146,6 +162,7 @@ hakobench sprite examples/santa_claus.json \
 * `examples/santa_claus.json` — Low-poly Santa Claus & gift sack (with `walk` animation)
 * `examples/reindeer_sleigh.json` — Glowing-nose reindeer & wooden sleigh with gifts (with `trot` animation)
 * `examples/xmas_tree_lantern.json` — Beveled snow plinth, ornament tree & swinging hex lantern (with `glow_sway` animation)
+* `examples/kuroneko.json` — Black cat with a red collar and bell (`idle` / `walk`), written by an AI agent from one sentence (see [A real run](#a-real-run-one-sentence-one-black-cat))
 * `examples/brick_shop.json` — Brick shop with an `extrude` gable roof and stairs, `pattern` walls / door / awning / pavement, and `repeat` street lamps & scattered crates (try `render --lit`)
 
 ```sh
