@@ -36,7 +36,7 @@ JSON Input Schema:
 Keys (positions and sizes in units; angles in degrees):
 - part: `name` (unique), `group`, `color` or `material` (palette key or "#rrggbb"), `shape` (default `cube`), `rot: [x,y,z]` around `pivot: [x,y,z]` (default: part center), `cubes` and `parts` arrays both work.
 - where a part goes: cube `from` + `size` (or `from` + `to`); cylinder/cone/capsule/lathe `pos` = bottom center; extrude `pos` = outline origin; sphere/torus `pos` = center (torus lies flat around +Y); tube/strand `points` are absolute; any shape can use `anchor` instead.
-- group: `name`, `parent` (group name), `pivot`, `rot`. Animation tracks are keyed by group name.
+- group: `name`, `parent` (group name), `pivot`, `rot`. Every `pivot` (group or part) is in the same absolute coordinates as `from`/`pos`, never relative to the parent group; move it together with the parts (`lint` warns `far_pivot` when a rotating pivot is far from its parts). Animation tracks are keyed by group name.
 - faces (plain cube, `bevel: 0`): keys `north` (front), `south`, `east`, `west`, `up`, `down`. Value = palette key, `"none"`/null (hidden), or `{ "fill": key, "dots": [[x,y,key],...], "grid": ["ab.", ...], "legend": { "a": key }, "hide": false }` (`.` or space = no paint).
 - face paint direction: every face reads correctly when seen from outside: `grid` row 0 = top, column 0 = left (north/south/east/west seen from that side; `up` seen from above with the north edge at the top; `down` seen from below with the south edge at the top). A `mirror_x` copy gets mirrored paint (text reads backwards): paint signs on both sides instead. Face resolution = the `grid` size (any size; use it for text); without `grid`, `dots` fit the face size in units (1 px per unit). `faces` on a beveled cube or another shape are ignored (`lint` warns `faces_ignored`).
 - see-through: a color with alpha (`#rrggbbaa`, e.g. glass `#aaddff55`) is exported as glTF `BLEND` and does not hide parts behind it in `lint` (`render`/`sprite` previews draw it opaque).
@@ -61,14 +61,14 @@ Options: `smooth: true|false`, `scale: [sx,sy,sz]`, `anchor: {above|below|front|
 - `pattern` (plain cubes): texture written in JSON, on the part (all faces) or inside one face (`"faces": { "up": { "pattern": {...} } }`); a face with `grid`/`dots` keeps its own paint. `{ "type": "brick" | "tile" | "plank" | "stripe" | "noise", "colors": [lines-or-base, fill, more fills...], "cell": [w,h] units (brick 4x2, tile 4x4, plank 16x2, stripe width 2), "res": 1..8 px per unit (default 2), "seed": 1, "dir": "vertical" | "horizontal" (stripe), "amount": 0..1 (noise speckles) }`. brick/tile/plank: first color = mortar/grout/seams, the rest vary per brick/tile/board.
 
 Zero-Vision Diagnostics:
-- `lint` detects `hidden_part`, `mostly_buried`, `low_contrast_adjacent`, `pyxel_color_collision`, and fails on occluded `expect_visible`.
+- `lint` detects `hidden_part`, `mostly_buried`, `low_contrast_adjacent`, `pyxel_color_collision`, and fails on occluded `expect_visible`. Every warning has `severity`: `high` (`below_ground`, `floating_part`, `far_pivot`: probably broken), `low` (`hidden_part`, `mostly_buried`, `low_contrast_adjacent`), `medium` (the rest); `counts` totals them by severity and code. For big scenes use `lint --profile scene`: high first, low ones only counted in `view.hidden` (`--min-severity high|medium|low` overrides; `--strict` then fails only on the warnings shown).
 - `inspect [--preset pyxel]` reports `visual` (`front_aspect_wh`, `front_symmetry_x`, `hidden_parts`, `occluded_front_parts`, `low_contrast_pairs`, per-part `views`/`front_vis`).
 
 Commands:
   hakobench build <in.json|-> [--glb out.glb] [--bbmodel out.bbmodel] [--render out.png] [--strip anim:4:out.png] [--lit] [--outline auto|on|off] [--bones] [--preset pyxel] [--strict]
   hakobench render <in.json|in.bbmodel> -o <out.png> [--views 4|6|ref] [--lit] [--anim name] [--time sec] [--frames N] [--outline auto|on|off] [--bones] [--size 512]
   hakobench inspect <in.json|in.bbmodel> [--preset pyxel]
-  hakobench lint <in.json|in.bbmodel> [--preset pyxel] [--strict]
+  hakobench lint <in.json|in.bbmodel> [--preset pyxel] [--profile full|scene] [--min-severity high|medium|low] [--strict]
   hakobench convert <in.bbmodel> -o <out.glb> [--preset pyxel]
   hakobench match <media.(png|jpg|jpeg|mp4|mov|webm)> [<in.json|in.bbmodel>] [--layout auto|2x2|single] [--frames N] [--times t0,t1,t2,t3] [--sheet out.png] [--diff out.png] [--preset pyxel]
   hakobench project <media.(png|jpg|jpeg)> <in.json|in.bbmodel> [--mode auto|front|front-back|4view] [--bake atlas|direct] [--fit bbox|height] [--align on|off] [--erode 2] [--atlas-size 1024] [--parts a,b] [--exclude-parts a,b] [--occluder-pad 0] [--color-guard 0] [--guard-exempt a,b] [--glb out.glb] [--bbmodel out.bbmodel] [--render out.png] [--atlas out_atlas.png]

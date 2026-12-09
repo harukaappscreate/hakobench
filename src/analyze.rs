@@ -1,6 +1,6 @@
 //! Spatial inspection (`inspect`) and structural/contact-graph linting (`lint`) for cubes + meshes.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -12,6 +12,8 @@ use crate::render::{analyze_visual, PartVisEntry, DIAG_VIEW_LABELS};
 #[derive(Debug, Clone, Serialize)]
 pub struct LintIssue {
     pub code: String,
+    /// "error" for errors; "high" / "medium" / "low" for warnings (see `warning_severity`).
+    pub severity: String,
     pub message: String,
     pub hint: String,
 }
@@ -33,6 +35,77 @@ pub struct LintReport {
     pub errors: Vec<LintIssue>,
     pub warnings: Vec<LintIssue>,
     pub summary: LintSummary,
+    /// Warning counts over ALL warnings (also the ones a view hides).
+    pub counts: LintCounts,
+    /// Present only when `lint --profile` / `--min-severity` was used.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub view: Option<LintView>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct LintCounts {
+    pub errors: usize,
+    pub warnings: usize,
+    pub by_severity: BTreeMap<String, usize>,
+    pub by_code: BTreeMap<String, usize>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct LintView {
+    pub profile: String,
+    pub min_severity: String,
+    /// Warnings left out of `warnings` by this view, counted by code.
+    pub hidden: BTreeMap<String, usize>,
+}
+
+/// Severity of a warning code. "high" = the model is probably broken where you cannot see it
+/// (sunk, flying, swung around a wrong pivot); "low" = cosmetic notes that big scenes produce by the hundred.
+pub fn warning_severity(code: &str) -> &'static str {
+    match code {
+        "below_ground" | "floating_part" | "far_pivot" => "high",
+        "hidden_part" | "mostly_buried" | "low_contrast_adjacent" => "low",
+        _ => "medium",
+    }
+}
+
+fn severity_rank(s: &str) -> u8 {
+    match s {
+        "error" => 0,
+        "high" => 1,
+        "medium" => 2,
+        _ => 3,
+    }
+}
+
+/// Parses a --min-severity value.
+pub fn parse_min_severity(v: &str) -> Result<&'static str, String> {
+    match v {
+        "high" => Ok("high"),
+        "medium" => Ok("medium"),
+        "low" => Ok("low"),
+        other => Err(format!("invalid severity '{other}' (expected high|medium|low)")),
+    }
+}
+
+/// Reorders warnings by severity (high first, original order kept within a level) and
+/// moves warnings below `min_severity` out of the list into `view.hidden` counts.
+pub fn apply_lint_view(report: &mut LintReport, profile: &str, min_severity: &str) {
+    let min_rank = severity_rank(min_severity);
+    report.warnings.sort_by_key(|w| severity_rank(&w.severity));
+    let mut hidden: BTreeMap<String, usize> = BTreeMap::new();
+    report.warnings.retain(|w| {
+        if severity_rank(&w.severity) > min_rank {
+            *hidden.entry(w.code.clone()).or_insert(0) += 1;
+            false
+        } else {
+            true
+        }
+    });
+    report.view = Some(LintView {
+        profile: profile.to_string(),
+        min_severity: min_severity.to_string(),
+        hidden,
+    });
 }
 
 struct PartBox {
@@ -106,6 +179,143 @@ fn compute_part_aabbs(model: &Model) -> Vec<PartBox> {
     }
 
     boxes
+}
+
+/// Box (in input units, before any rotation) and pivot checks for `far_pivot`.
+fn grow(bmin: &mut [f64; 3], bmax: &mut [f64; 3], p: [f64; 3]) {
+    for k in 0..3 {
+        bmin[k] = bmin[k].min(p[k]);
+        bmax[k] = bmax[k].max(p[k]);
+    }
+}
+
+fn cube_input_box(c: &crate::model::Cube) -> ([f64; 3], [f64; 3]) {
+    let mut bmin = [f64::INFINITY; 3];
+    let mut bmax = [f64::NEG_INFINITY; 3];
+    grow(&mut bmin, &mut bmax, [c.from[0] - c.inflate, c.from[1] - c.inflate, c.from[2] - c.inflate]);
+    grow(&mut bmin, &mut bmax, [c.to[0] + c.inflate, c.to[1] + c.inflate, c.to[2] + c.inflate]);
+    (bmin, bmax)
+}
+
+fn mesh_input_box(m: &crate::model::MeshPart) -> ([f64; 3], [f64; 3]) {
+    let mut bmin = [f64::INFINITY; 3];
+    let mut bmax = [f64::NEG_INFINITY; 3];
+    for p in &m.positions {
+        grow(
+            &mut bmin,
+            &mut bmax,
+            [
+                m.origin[0] + p[0] as f64 * 16.0,
+                m.origin[1] + p[1] as f64 * 16.0,
+                m.origin[2] + p[2] as f64 * 16.0,
+            ],
+        );
+    }
+    (bmin, bmax)
+}
+
+/// A pivot counts as "far" when it is more than max(16 units = 1 m, the parts' largest side)
+/// away from the box of the parts it rotates.
+const FAR_PIVOT_MIN_UNITS: f64 = 16.0;
+
+fn far_pivot_issue(kind: &str, name: &str, pivot: [f64; 3], bmin: [f64; 3], bmax: [f64; 3]) -> Option<LintIssue> {
+    if !bmin[0].is_finite() {
+        return None;
+    }
+    let mut d2 = 0.0;
+    let mut extent: f64 = 0.0;
+    for k in 0..3 {
+        let d = (bmin[k] - pivot[k]).max(pivot[k] - bmax[k]).max(0.0);
+        d2 += d * d;
+        extent = extent.max(bmax[k] - bmin[k]);
+    }
+    let dist = d2.sqrt();
+    if dist <= FAR_PIVOT_MIN_UNITS.max(extent) {
+        return None;
+    }
+    let c = [
+        round3((bmin[0] + bmax[0]) * 0.5),
+        round3((bmin[1] + bmax[1]) * 0.5),
+        round3((bmin[2] + bmax[2]) * 0.5),
+    ];
+    let p = round3_arr(pivot);
+    let (lo, hi) = (round3_arr(bmin), round3_arr(bmax));
+    Some(LintIssue {
+        code: "far_pivot".to_string(),
+        severity: String::new(),
+        message: format!(
+            "{kind} '{name}' rotates around pivot [{}, {}, {}], which is {:.2} units ({:.2} m) away from the parts it turns (box [{}, {}, {}] to [{}, {}, {}]); the parts swing far from where they were placed",
+            p[0], p[1], p[2], dist, dist / 16.0, lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]
+        ),
+        hint: format!(
+            "pivots use the same absolute coordinates as 'from'/'pos' (not coordinates relative to the group); put the pivot at the joint, inside or next to the box (its centre is [{}, {}, {}]). Ignore this only if the far pivot is intended (an orbit)",
+            c[0], c[1], c[2]
+        ),
+    })
+}
+
+fn far_pivot_warnings(model: &Model, warnings: &mut Vec<LintIssue>) {
+    let nonzero = |r: [f64; 3]| r.iter().any(|v| v.abs() > 1e-9);
+    let mut anim_rot: HashSet<usize> = HashSet::new();
+    for a in &model.animations {
+        for t in &a.tracks {
+            if matches!(t.channel, crate::model::AnimChannel::Rotation) {
+                anim_rot.insert(t.group_index);
+            }
+        }
+    }
+    let ng = model.groups.len();
+    for gi in 0..ng {
+        if !nonzero(model.groups[gi].rotation) && !anim_rot.contains(&gi) {
+            continue;
+        }
+        // gi itself plus every descendant group.
+        let mut inside = vec![false; ng];
+        for (gj, flag) in inside.iter_mut().enumerate() {
+            let mut cur = Some(gj);
+            let mut steps = 0;
+            while let Some(c) = cur {
+                if c == gi {
+                    *flag = true;
+                    break;
+                }
+                steps += 1;
+                if steps > ng {
+                    break;
+                }
+                cur = model.groups.get(c).and_then(|g| g.parent);
+            }
+        }
+        let in_g = |pg: Option<usize>| pg.is_some_and(|p| p < ng && inside[p]);
+        let mut bmin = [f64::INFINITY; 3];
+        let mut bmax = [f64::NEG_INFINITY; 3];
+        for c in model.cubes.iter().filter(|c| c.has_visible_faces() && in_g(c.parent_group)) {
+            let (a, b) = cube_input_box(c);
+            grow(&mut bmin, &mut bmax, a);
+            grow(&mut bmin, &mut bmax, b);
+        }
+        for m in model.meshes.iter().filter(|m| !m.positions.is_empty() && in_g(m.parent_group)) {
+            let (a, b) = mesh_input_box(m);
+            grow(&mut bmin, &mut bmax, a);
+            grow(&mut bmin, &mut bmax, b);
+        }
+        let g = &model.groups[gi];
+        if let Some(w) = far_pivot_issue("group", &g.name, g.origin, bmin, bmax) {
+            warnings.push(w);
+        }
+    }
+    for c in model.cubes.iter().filter(|c| c.has_visible_faces() && nonzero(c.rotation)) {
+        let (a, b) = cube_input_box(c);
+        if let Some(w) = far_pivot_issue("part", &c.name, c.origin, a, b) {
+            warnings.push(w);
+        }
+    }
+    for m in model.meshes.iter().filter(|m| !m.positions.is_empty() && nonzero(m.rotation)) {
+        let (a, b) = mesh_input_box(m);
+        if let Some(w) = far_pivot_issue("part", &m.name, m.origin, a, b) {
+            warnings.push(w);
+        }
+    }
 }
 
 fn count_triangles(model: &Model) -> usize {
@@ -291,6 +501,7 @@ pub fn lint_model(model: &Model, preset_pyxel: bool) -> LintReport {
     for note in &model.input_notes {
         warnings.push(LintIssue {
             code: note.code.clone(),
+            severity: String::new(),
             message: note.message.clone(),
             hint: note.hint.clone(),
         });
@@ -304,6 +515,7 @@ pub fn lint_model(model: &Model, preset_pyxel: bool) -> LintReport {
             if p == gi {
                 errors.push(LintIssue {
                     code: "cyclic_bone".to_string(),
+                    severity: String::new(),
                     message: format!("group '{}' participates in a parent cycle", g.name),
                     hint: "break the cycle so every group's parent chain reaches root".to_string(),
                 });
@@ -313,6 +525,7 @@ pub fn lint_model(model: &Model, preset_pyxel: bool) -> LintReport {
             if steps > model.groups.len() {
                 errors.push(LintIssue {
                     code: "cyclic_bone".to_string(),
+                    severity: String::new(),
                     message: format!("group '{}' leads to a parent cycle", g.name),
                     hint: "ensure group parents form a DAG".to_string(),
                 });
@@ -341,6 +554,7 @@ pub fn lint_model(model: &Model, preset_pyxel: bool) -> LintReport {
             if umin < -1e-4 || vmin < -1e-4 || umax > uw + 1e-4 || vmax > uh + 1e-4 {
                 errors.push(LintIssue {
                     code: "uv_out_of_bounds".to_string(),
+                    severity: String::new(),
                     message: format!(
                         "cube '{}' face {:?} UV [{:.2}, {:.2}, {:.2}, {:.2}] exceeds texture {}x{}",
                         cube.name, dir, face.uv[0], face.uv[1], face.uv[2], face.uv[3], uw, uh
@@ -370,6 +584,7 @@ pub fn lint_model(model: &Model, preset_pyxel: bool) -> LintReport {
             if ox > 1e-3 && oy > 1e-3 && r1 != *r2 {
                 warnings.push(LintIssue {
                     code: "uv_overlap".to_string(),
+                    severity: String::new(),
                     message: format!("UV overlap between {n1} and {n2} on texture {t1}"),
                     hint: "separate face UV rectangles to avoid shared texels".to_string(),
                 });
@@ -390,6 +605,7 @@ pub fn lint_model(model: &Model, preset_pyxel: bool) -> LintReport {
         let depth = -low.min[1];
         warnings.push(LintIssue {
             code: "below_ground".to_string(),
+            severity: String::new(),
             message: format!(
                 "model goes {:.2} units ({:.3} m) below the ground (y=0); lowest part '{}' bottom y={:.2}",
                 depth,
@@ -439,6 +655,7 @@ pub fn lint_model(model: &Model, preset_pyxel: bool) -> LintReport {
                         if ra > 0.65 && rb > 0.65 {
                             warnings.push(LintIssue {
                                 code: "heavy_overlap".to_string(),
+                                severity: String::new(),
                                 message: format!(
                                     "parts '{}' and '{}' overlap by {:.0}%/{:.0}% of their volumes",
                                     a.name,
@@ -508,6 +725,7 @@ pub fn lint_model(model: &Model, preset_pyxel: bool) -> LintReport {
                 }
                 warnings.push(LintIssue {
                     code: "floating_part".to_string(),
+                    severity: String::new(),
                     message: format!(
                         "floating part(s) [{}] disconnected from main body (gap {:.2} units)",
                         names.join(", "),
@@ -529,6 +747,7 @@ pub fn lint_model(model: &Model, preset_pyxel: bool) -> LintReport {
         if pal_count > 16 {
             warnings.push(LintIssue {
                 code: "pyxel_palette_exceeds_16".to_string(),
+                severity: String::new(),
                 message: format!("model uses {pal_count} colors (Pyxel default palette is 16)"),
                 hint: "run with --preset pyxel to quantize colors or reduce palette".to_string(),
             });
@@ -536,6 +755,7 @@ pub fn lint_model(model: &Model, preset_pyxel: bool) -> LintReport {
         if tri_count > 1000 {
             warnings.push(LintIssue {
                 code: "pyxel_high_triangles".to_string(),
+                severity: String::new(),
                 message: format!("model has {tri_count} triangles (recommended <= 1000 for Pyxel)"),
                 hint: "lower 'seg'/'rings' on low-poly parts or merge static boxes".to_string(),
             });
@@ -543,6 +763,7 @@ pub fn lint_model(model: &Model, preset_pyxel: bool) -> LintReport {
         if node_count > 64 {
             warnings.push(LintIssue {
                 code: "pyxel_high_nodes".to_string(),
+                severity: String::new(),
                 message: format!("model has {node_count} nodes (recommended <= 64 for Pyxel)"),
                 hint: "combine static parts into fewer nodes".to_string(),
             });
@@ -551,6 +772,7 @@ pub fn lint_model(model: &Model, preset_pyxel: bool) -> LintReport {
             if tex.width > 256 || tex.height > 256 {
                 warnings.push(LintIssue {
                     code: "pyxel_large_texture".to_string(),
+                    severity: String::new(),
                     message: format!(
                         "texture '{}' is {}x{} (recommended <= 256x256 for Pyxel)",
                         tex.name, tex.width, tex.height
@@ -571,6 +793,7 @@ pub fn lint_model(model: &Model, preset_pyxel: bool) -> LintReport {
                 .unwrap_or("another part");
             warnings.push(LintIssue {
                 code: "hidden_part".to_string(),
+                severity: String::new(),
                 message: format!(
                     "part '{}' is completely occluded across all 6 views (0 px visible, occluded by '{}')",
                     p.name, occ
@@ -589,6 +812,7 @@ pub fn lint_model(model: &Model, preset_pyxel: bool) -> LintReport {
                     .unwrap_or("another part");
                 warnings.push(LintIssue {
                     code: "mostly_buried".to_string(),
+                    severity: String::new(),
                     message: format!(
                         "part '{}' is mostly buried ({} px total visible, max view {:.1}%, occluded by '{}')",
                         p.name,
@@ -615,6 +839,7 @@ pub fn lint_model(model: &Model, preset_pyxel: bool) -> LintReport {
         if preset_pyxel && pair.color_dist < 5.0 {
             warnings.push(LintIssue {
                 code: "pyxel_color_collision".to_string(),
+                severity: String::new(),
                 message: format!(
                     "adjacent parts '{}' ({}) and '{}' ({}) quantized to the same Pyxel color ({} border px, dist {:.1})",
                     pair.part_a, pa, pair.part_b, pb, pair.border_px, pair.color_dist
@@ -624,6 +849,7 @@ pub fn lint_model(model: &Model, preset_pyxel: bool) -> LintReport {
         } else if pair.color_dist < 45.0 {
             warnings.push(LintIssue {
                 code: "low_contrast_adjacent".to_string(),
+                severity: String::new(),
                 message: format!(
                     "adjacent parts '{}' ({}) and '{}' ({}) have low visual contrast (dist {:.1}, {} border px)",
                     pair.part_a, pa, pair.part_b, pb, pair.color_dist, pair.border_px
@@ -639,6 +865,7 @@ pub fn lint_model(model: &Model, preset_pyxel: bool) -> LintReport {
         match vis_by_name.get(req.as_str()) {
             None => errors.push(LintIssue {
                 code: "missing_expected_part".to_string(),
+                severity: String::new(),
                 message: format!("expect_visible.front references unknown or invisible part '{req}'"),
                 hint: "check spelling in 'expect_visible.front' or ensure part has visible geometry".to_string(),
             }),
@@ -649,6 +876,7 @@ pub fn lint_model(model: &Model, preset_pyxel: bool) -> LintReport {
                     .unwrap_or("unknown/back-facing");
                 errors.push(LintIssue {
                     code: "expected_part_occluded".to_string(),
+                    severity: String::new(),
                     message: format!(
                         "expected front-visible part '{req}' has 0 visible pixels in FRONT view (occluded by '{occ}')"
                     ),
@@ -662,6 +890,7 @@ pub fn lint_model(model: &Model, preset_pyxel: bool) -> LintReport {
         match vis_by_name.get(req.as_str()) {
             None => errors.push(LintIssue {
                 code: "missing_expected_part".to_string(),
+                severity: String::new(),
                 message: format!("expect_visible.any references unknown or invisible part '{req}'"),
                 hint: "check spelling in 'expect_visible.any' or ensure part has visible geometry".to_string(),
             }),
@@ -672,6 +901,7 @@ pub fn lint_model(model: &Model, preset_pyxel: bool) -> LintReport {
                     .unwrap_or("unknown/back-facing");
                 errors.push(LintIssue {
                     code: "expected_part_occluded".to_string(),
+                    severity: String::new(),
                     message: format!(
                         "expected visible part '{req}' has 0 visible pixels across all 6 views (occluded by '{occ}')"
                     ),
@@ -682,8 +912,30 @@ pub fn lint_model(model: &Model, preset_pyxel: bool) -> LintReport {
         }
     }
 
+    // 5. Pivots far away from the parts they rotate (e.g. a pivot left in another coordinate frame).
+    far_pivot_warnings(model, &mut warnings);
+
+    for e in &mut errors {
+        e.severity = "error".to_string();
+    }
+    let mut by_code: BTreeMap<String, usize> = BTreeMap::new();
+    let mut by_severity: BTreeMap<String, usize> = BTreeMap::new();
+    for w in &mut warnings {
+        w.severity = warning_severity(&w.code).to_string();
+        *by_code.entry(w.code.clone()).or_insert(0) += 1;
+        *by_severity.entry(w.severity.clone()).or_insert(0) += 1;
+    }
+    let counts = LintCounts {
+        errors: errors.len(),
+        warnings: warnings.len(),
+        by_severity,
+        by_code,
+    };
+
     LintReport {
         ok: errors.is_empty(),
+        counts,
+        view: None,
         errors,
         warnings,
         summary: LintSummary {
@@ -891,6 +1143,50 @@ mod tests {
         let report = lint_model(&parse_ai_json(&sunk, false).unwrap(), false);
         let w = report.warnings.iter().find(|w| w.code == "below_ground").expect("below_ground");
         assert!(w.message.contains("2.00 units") && w.message.contains("'shop'"), "{}", w.message);
+    }
+
+    #[test]
+    fn test_far_pivot_and_scene_view() {
+        // Person moved to x=200 but the arm group's pivot was left near the origin.
+        let bad = r##"{ "name": "p", "palette": { "s": "#f0c8a0", "c": "#3355aa" },
+            "groups": [ { "name": "body", "pivot": [200, 0, 100] },
+                        { "name": "arm_l", "parent": "body", "pivot": [4, 22, 0], "rot": [0, 0, 80] } ],
+            "parts": [
+              { "name": "torso", "group": "body", "from": [196, 0, 98], "size": [8, 25, 4], "color": "c" },
+              { "name": "arm", "group": "arm_l", "from": [204, 14, 99], "size": [2, 10, 2], "color": "s" },
+              { "name": "lamp", "from": [180, 0, 80], "size": [2, 2, 2], "color": "s", "rot": [0, 45, 0], "pivot": [0, 0, 0] }
+            ] }"##;
+        let report = lint_model(&parse_ai_json(bad, false).unwrap(), false);
+        let fp: Vec<&LintIssue> = report.warnings.iter().filter(|w| w.code == "far_pivot").collect();
+        assert_eq!(fp.len(), 2, "{:?}", codes(&report));
+        assert!(fp[0].message.contains("group 'arm_l'") && fp[0].hint.contains("[205, 19, 100]"), "{}", fp[0].hint);
+        assert!(fp[1].message.contains("part 'lamp'"));
+        assert!(fp.iter().all(|w| w.severity == "high"));
+        assert_eq!(report.counts.by_code.get("far_pivot"), Some(&2));
+
+        // Pivot at the shoulder: no warning.
+        let good = bad.replace("[4, 22, 0]", "[205, 24, 100]").replace(", \"pivot\": [0, 0, 0]", "");
+        let report = lint_model(&parse_ai_json(&good, false).unwrap(), false);
+        assert!(!codes(&report).contains(&"far_pivot".to_string()), "{:?}", codes(&report));
+
+        // Scene view: high first, low ones only counted.
+        let scene = r##"{ "name": "s", "palette": { "w": "#888888", "b": "#202020" },
+            "parts": [
+              { "name": "shop", "from": [-8, -2, -8], "size": [16, 16, 16], "color": "w" },
+              { "name": "inner", "from": [-2, 2, -2], "size": [4, 4, 4], "color": "b" }
+            ] }"##;
+        let mut report = lint_model(&parse_ai_json(scene, false).unwrap(), false);
+        assert!(report.view.is_none());
+        let total = report.counts.warnings;
+        assert!(codes(&report).contains(&"hidden_part".to_string()));
+        apply_lint_view(&mut report, "scene", "medium");
+        assert_eq!(report.warnings[0].code, "below_ground");
+        assert!(report.warnings.iter().all(|w| w.severity != "low"));
+        let view = report.view.as_ref().unwrap();
+        assert_eq!(view.hidden.get("hidden_part"), Some(&1));
+        assert_eq!(report.counts.warnings, total);
+        let json = serde_json::to_value(&report).unwrap();
+        assert_eq!(json["view"]["profile"], "scene");
     }
 
     #[test]

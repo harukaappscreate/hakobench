@@ -107,7 +107,7 @@ AI がすること：
 | `hakobench convert <in.bbmodel> -o <out.glb> [--preset pyxel]` | `.bbmodel` をヘッドレスで `.glb` へ変換 |
 | `hakobench render <in.json\|in.bbmodel> -o <out.png> [--views 4\|6\|ref] [--anim name] [--time sec] [--frames N] [--lit] [--outline auto\|on\|off] [--bones] [--size 512] [--preset pyxel]` | Zero-GPU CPU レンダラで多視点 PNG またはコマ送り PNG を生成 |
 | `hakobench inspect <in.json\|in.bbmodel> [--preset pyxel]` | 寸法・三角形数・ボーン数・アニメ一覧・Zero-Vision 視覚指標を出力 |
-| `hakobench lint <in.json\|in.bbmodel> [--preset pyxel] [--strict]` | 宙浮き・めり込み・隠蔽・色同化・必須パーツ可視・UV 整合・任意プリセット適合を検査 |
+| `hakobench lint <in.json\|in.bbmodel> [--preset pyxel] [--profile full\|scene] [--min-severity high\|medium\|low] [--strict]` | 宙浮き・めり込み・隠蔽・色同化・必須パーツ可視・UV 整合・回転の中心・任意プリセット適合を検査。警告ごとに重要度（`severity`）、`counts` に件数。大きな場面は `--profile scene` で重要な警告だけを先に出す |
 | `hakobench match <media.(png\|jpg\|jpeg\|mp4\|mov\|webm)> [<in.json\|in.bbmodel>] ...` | リファレンス画像／動画のパレット・輪郭抽出、または 4 面図／ターンテーブル動画とのシルエット IoU・色差比較を実行（`--sheet` / `--diff` で比較画像、動画は `ffmpeg` 連携） |
 | `hakobench project <media.(png\|jpg\|jpeg)> <in.json\|in.bbmodel> ...` | 正面・背面・4 面図画像から自動展開 UV アトラスへテクスチャ投影ベイクを実行（`--mode` / `--bake` / `--align` / `--erode` / `--atlas-size` / `--exclude-parts` / `--occluder-pad` / `--color-guard`） |
 | `hakobench sprite <in.json\|in.bbmodel\|-> -o <out.png> ...` | 1/2/4/8 方向の 2D スプライトシート（`--cell` / `--view` / `--shade` / `--outline` / `--inner-outline` / `--ssaa` / `--palette`）＋ Aseprite / AutoSprite JSON ＋確認用アニメ `--gif` を生成 |

@@ -28,7 +28,7 @@ use std::time::Instant;
 
 use serde_json::{json, Value};
 
-use crate::analyze::{inspect_model, lint_model};
+use crate::analyze::{apply_lint_view, inspect_model, lint_model, parse_min_severity};
 use crate::bbmodel::{export_bbmodel, parse_bbmodel};
 use crate::codec::{encode_png, quantize_rgb_pyxel, quantize_rgba_image_pyxel};
 use crate::glb::export_glb;
@@ -86,7 +86,7 @@ USAGE:
   hakobench render  <in.json|in.bbmodel> -o <out.png> [--views 4|6|ref] [--anim <name>] [--time <sec>]
                     [--frames N] [--lit] [--outline auto|on|off] [--bones] [--size 512] [--preset pyxel]
   hakobench inspect <in.json|in.bbmodel> [--preset pyxel]
-  hakobench lint    <in.json|in.bbmodel> [--preset pyxel] [--strict]
+  hakobench lint    <in.json|in.bbmodel> [--preset pyxel] [--profile full|scene] [--min-severity high|medium|low] [--strict]
   hakobench match   <media.(png|jpg|jpeg|mp4|mov|webm)> [<in.json|in.bbmodel>]
                     [--layout auto|2x2|single] [--frames N] [--times t0,t1,t2,t3]
                     [--bg-tol 28] [--preset pyxel] [--sheet out.png] [--diff out.png] [--size 160]
@@ -568,6 +568,8 @@ fn cmd_lint(args: &[String]) -> Result<(), String> {
     let mut input: Option<String> = None;
     let mut preset_pyxel = false;
     let mut strict = false;
+    let mut profile: Option<String> = None;
+    let mut min_severity: Option<&'static str> = None;
 
     let mut i = 0;
     while i < args.len() {
@@ -580,6 +582,25 @@ fn cmd_lint(args: &[String]) -> Result<(), String> {
                 preset_pyxel = parse_preset_value(val)?;
             }
             "--strict" => strict = true,
+            "--profile" => {
+                i += 1;
+                let val = args
+                    .get(i)
+                    .ok_or_else(|| "--profile requires full|scene".to_string())?;
+                match val.as_str() {
+                    "full" | "scene" => profile = Some(val.clone()),
+                    other => {
+                        return Err(format!("invalid --profile '{other}' (expected full|scene)"))
+                    }
+                }
+            }
+            "--min-severity" => {
+                i += 1;
+                let val = args
+                    .get(i)
+                    .ok_or_else(|| "--min-severity requires high|medium|low".to_string())?;
+                min_severity = Some(parse_min_severity(val)?);
+            }
             "-h" | "--help" => {
                 print_usage();
                 return Ok(());
@@ -598,7 +619,13 @@ fn cmd_lint(args: &[String]) -> Result<(), String> {
 
     let in_path = input.ok_or_else(|| "missing input path".to_string())?;
     let model = load_model_auto(&in_path, preset_pyxel)?;
-    let report = lint_model(&model, preset_pyxel);
+    let mut report = lint_model(&model, preset_pyxel);
+    if profile.is_some() || min_severity.is_some() {
+        // scene: big scenes produce hundreds of cosmetic notes; show high+medium, high first.
+        let prof = profile.unwrap_or_else(|| "full".to_string());
+        let default_min = if prof == "scene" { "medium" } else { "low" };
+        apply_lint_view(&mut report, &prof, min_severity.unwrap_or(default_min));
+    }
     println!(
         "{}",
         serde_json::to_string_pretty(&report)
