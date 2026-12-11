@@ -92,7 +92,7 @@ USAGE:
   hakobench inspect <in.json|in.bbmodel> [--preset pyxel]
   hakobench lint    <in.json|in.bbmodel> [--preset pyxel] [--profile full|scene] [--min-severity high|medium|low] [--strict]
   hakobench pack    <folder> -o <out_folder> [--strict] [--profile full|scene] [--min-severity high|medium|low]
-                    [--size 256] [--cols 4] [--lit] [--preset pyxel]
+                    [--require author,license] [--size 256] [--cols 4] [--lit] [--preset pyxel]
   hakobench match   <media.(png|jpg|jpeg|mp4|mov|webm)> [<in.json|in.bbmodel>]
                     [--layout auto|2x2|single] [--frames N] [--times t0,t1,t2,t3]
                     [--bg-tol 28] [--preset pyxel] [--sheet out.png] [--diff out.png] [--size 160]
@@ -635,6 +635,8 @@ fn cmd_pack(args: &[String]) -> Result<(), String> {
         cols: 4,
         lit: false,
         preset_pyxel: false,
+        require_author: false,
+        require_license: false,
     };
     let mut i = 0;
     while i < args.len() {
@@ -649,6 +651,17 @@ fn cmd_pack(args: &[String]) -> Result<(), String> {
             }
             "--strict" => opts.strict = true,
             "--lit" => opts.lit = true,
+            "--require" => {
+                i += 1;
+                let val = args.get(i).ok_or_else(|| "--require needs author,license (or one of them)".to_string())?;
+                for key in val.split(',').map(|k| k.trim()).filter(|k| !k.is_empty()) {
+                    match key {
+                        "author" => opts.require_author = true,
+                        "license" => opts.require_license = true,
+                        other => return Err(format!("unknown --require '{other}' (expected author, license)")),
+                    }
+                }
+            }
             "--size" => {
                 i += 1;
                 let val = args.get(i).ok_or_else(|| "--size requires pixels".to_string())?;

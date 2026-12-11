@@ -119,7 +119,7 @@ AI がすること：
 |---|---|
 | `hakobench spec [--schema]` | AI 向けの圧縮仕様書（または JSON Schema）を出力 |
 | `hakobench build <in.json\|-> ...` | AI JSON から `.glb` / `.bbmodel` / 多視点 PNG / コマ送り PNG を生成（`--strict` は `lint` と同じ `--profile` / `--min-severity` で絞れる） |
-| `hakobench pack <folder> -o <out_folder> [--strict] [--min-severity ...] [--size 256] [--cols 4] [--lit]` | フォルダの JSON をまとめてビルドし、アセットパック用に GLB・ラベルなしの斜め上からの絵・一覧（作者・ライセンス・寸法 m・三角形数・GLB の大きさ・結果の `catalog.csv` / `.md` / `.json` と、全部の絵を並べた `catalog.png`）を書き出す |
+| `hakobench pack <folder> -o <out_folder> [--strict] [--min-severity ...] [--require author,license] [--size 256] [--cols 4] [--lit]` | フォルダの JSON をまとめてビルドし（`--require author,license` で作者・ライセンスが空のモデルを止める）、アセットパック用に GLB・ラベルなしの斜め上からの絵・一覧（作者・ライセンス・寸法 m・三角形数・GLB の大きさ・結果の `catalog.csv` / `.md` / `.json` と、全部の絵を並べた `catalog.png`）を書き出す |
 | `hakobench convert <in.bbmodel> -o <out.glb> [--preset pyxel]` | `.bbmodel` をヘッドレスで `.glb` へ変換 |
 | `hakobench render <in.json\|in.bbmodel> -o <out.png> [--views 4\|6\|ref] [--anim name] [--time sec] [--frames N] [--lit] [--outline auto\|on\|off] [--bones] [--size 512] [--preset pyxel]` | Zero-GPU CPU レンダラで多視点 PNG またはコマ送り PNG を生成 |
 | `hakobench inspect <in.json\|in.bbmodel> [--preset pyxel]` | 寸法・三角形数・ボーン数・アニメ一覧・Zero-Vision 視覚指標を出力 |

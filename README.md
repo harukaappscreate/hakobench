@@ -119,7 +119,7 @@ With a chat-only AI (no terminal), you can still paste the `spec` output into th
 |---|---|
 | `hakobench spec [--schema]` | Print the compact AI specification (or JSON Schema) |
 | `hakobench build <in.json\|-> ...` | Build `.glb` / `.bbmodel` / multi-view PNG / strip PNG from declarative JSON (`--strict` with `--profile` / `--min-severity` like `lint`) |
-| `hakobench pack <folder> -o <out_folder> [--strict] [--min-severity ...] [--size 256] [--cols 4] [--lit]` | Build every model JSON in a folder for an asset pack: GLBs, unlabeled ISO previews, and a catalog (`catalog.csv` / `.md` / `.json` with author, license, size in m, triangles, GLB size, status, plus `catalog.png` with all previews) |
+| `hakobench pack <folder> -o <out_folder> [--strict] [--min-severity ...] [--require author,license] [--size 256] [--cols 4] [--lit]` | Build every model JSON in a folder for an asset pack (`--require author,license` fails models without them): GLBs, unlabeled ISO previews, and a catalog (`catalog.csv` / `.md` / `.json` with author, license, size in m, triangles, GLB size, status, plus `catalog.png` with all previews) |
 | `hakobench convert <in.bbmodel> -o <out.glb> [--preset pyxel]` | Convert `.bbmodel` headlessly to `.glb` |
 | `hakobench render <in.json\|in.bbmodel> -o <out.png> [--views 4\|6\|ref] [--anim name] [--time sec] [--frames N] [--lit] [--outline auto\|on\|off] [--bones] [--size 512] [--preset pyxel]` | Render studio multi-view or animation-strip PNG on CPU |
 | `hakobench inspect <in.json\|in.bbmodel> [--preset pyxel]` | Report bounds, triangle/bone counts, animations, and Zero-Vision visual metrics |

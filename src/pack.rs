@@ -17,6 +17,9 @@ pub struct PackOptions {
     pub cols: u32,
     pub lit: bool,
     pub preset_pyxel: bool,
+    /// `--require author,license`: models with any of these empty fail.
+    pub require_author: bool,
+    pub require_license: bool,
 }
 
 /// One row of the catalog.
@@ -105,7 +108,16 @@ pub fn run_pack(
         };
         let mut report = lint_model(&model, opts.preset_pyxel);
         view(&mut report);
-        let ok = report.errors.is_empty() && !(opts.strict && !report.warnings.is_empty());
+        let mut missing: Vec<String> = Vec::new();
+        if opts.require_author && model.author.is_none() {
+            missing.push("missing_author".to_string());
+        }
+        if opts.require_license && model.license.is_none() {
+            missing.push("missing_license".to_string());
+        }
+        let ok = report.errors.is_empty()
+            && missing.is_empty()
+            && !(opts.strict && !report.warnings.is_empty());
         let info = inspect_model(&model, false);
         let size = info["bounds"]["size"].as_array().cloned().unwrap_or_default();
         let size_m = [0, 1, 2].map(|k| size.get(k).and_then(|v| v.as_f64()).unwrap_or(0.0) / 16.0);
@@ -122,16 +134,18 @@ pub fn run_pack(
             fs::write(&out, &png).map_err(|e| format!("failed to write '{}': {e}", out.display()))?;
             preview = Some(rgba);
         }
+        let mut errors = if report.errors.is_empty() { Vec::new() } else { codes(&report, true) };
+        errors.extend(missing);
         entries.push(Entry {
             file,
-            name: stem,
+            name: if model.name.trim().is_empty() { stem } else { model.name.clone() },
             author: model.author.clone().unwrap_or_default(),
             license: model.license.clone().unwrap_or_default(),
             triangles: info["triangles"].as_u64().unwrap_or(0),
             size_m,
             glb_bytes,
             warnings: codes(&report, false),
-            errors: if report.errors.is_empty() { Vec::new() } else { codes(&report, true) },
+            errors,
             ok,
             preview,
         });
@@ -140,7 +154,7 @@ pub fn run_pack(
     // catalog.csv / catalog.md / catalog.json
     let mut csv = String::from("file,name,author,license,width_m,height_m,depth_m,triangles,glb_bytes,status,warnings\n");
     let mut md = String::from(
-        "| Model | Author | License | Width (m) | Height (m) | Depth (m) | Triangles | GLB | Status |\n|---|---|---|---:|---:|---:|---:|---:|---|\n",
+        "| Model | File | Author | License | Width (m) | Height (m) | Depth (m) | Triangles | GLB | Status |\n|---|---|---|---|---:|---:|---:|---:|---:|---|\n",
     );
     let mut rows = Vec::with_capacity(entries.len());
     for e in &entries {
@@ -163,8 +177,9 @@ pub fn run_pack(
         let glb = if e.ok { format!("{:.2} MiB", e.glb_bytes as f64 / 1048576.0) } else { "-".to_string() };
         let st = if e.ok { "ok".to_string() } else { format!("failed: {}", md_cell(&notes)) };
         md.push_str(&format!(
-            "| `{}` | {} | {} | {:.2} | {:.2} | {:.2} | {} | {} | {} |\n",
+            "| `{}` | `{}` | {} | {} | {:.2} | {:.2} | {:.2} | {} | {} | {} |\n",
             md_cell(&e.name),
+            md_cell(&e.file),
             md_cell(&e.author),
             md_cell(&e.license),
             e.size_m[0],
@@ -234,7 +249,13 @@ pub fn run_pack(
                 sheet[d..d + cell * 4].copy_from_slice(&src[s..s + cell * 4]);
             }
             let max_chars = (cell.saturating_sub(8)) / 8;
-            let label: String = e.name.chars().take(max_chars).collect();
+            // The built-in font has only ASCII; a name in another script falls back to the file name.
+            let shown_name = if e.name.is_ascii() {
+                e.name.as_str()
+            } else {
+                e.file.trim_end_matches(".json")
+            };
+            let label: String = shown_name.chars().take(max_chars).collect();
             draw_caption(&mut sheet, w, h, cx + 4, cy + cell + 6, &label);
         }
         write("catalog.png", &encode_png(w as u32, h as u32, &sheet)?)?;
@@ -265,16 +286,39 @@ mod tests {
         .unwrap();
         fs::write(inp.join("broken.json"), r#"{ "name": "b", "parts": [ { "name": "x", "shape": "blob" } ] }"#).unwrap();
         fs::write(inp.join("notes.txt"), "not a model").unwrap();
-        let opts = PackOptions { strict: true, size: 64, cols: 4, lit: false, preset_pyxel: false };
+        fs::write(
+            inp.join("no_license.json"),
+            r##"{ "name": "plain box", "palette": { "w": "#8a5a32" },
+                "parts": [ { "name": "box", "from": [-8, 0, -8], "size": [16, 16, 16], "color": "w" } ] }"##,
+        )
+        .unwrap();
+        let mut opts = PackOptions {
+            strict: true,
+            size: 64,
+            cols: 4,
+            lit: false,
+            preset_pyxel: false,
+            require_author: false,
+            require_license: false,
+        };
+        // Without --require, a model with no author/license builds.
+        let (summary, _) = run_pack(&inp, &out, &opts, &load, &|_r: &mut LintReport| {}).unwrap();
+        assert_eq!(summary["built"], 2);
+        assert!(out.join("no_license.glb").exists());
+        opts.require_author = true;
+        opts.require_license = true;
         let (summary, all_ok) = run_pack(&inp, &out, &opts, &load, &|_r: &mut LintReport| {}).unwrap();
         assert!(!all_ok);
-        assert_eq!(summary["models"], 2);
+        assert_eq!(summary["models"], 3);
         assert_eq!(summary["built"], 1);
         assert!(out.join("crate.glb").exists() && !out.join("broken.glb").exists());
+        assert!(!out.join("no_license.glb").exists(), "the earlier GLB of a now-failing model is removed");
         assert!(out.join("previews/crate.png").exists() && out.join("catalog.png").exists());
         let csv = fs::read_to_string(out.join("catalog.csv")).unwrap();
         assert!(csv.contains("crate.json,crate,someone,CC0-1.0,1.00,1.00,1.00,12,"), "{csv}");
         assert!(csv.contains("broken.json,broken,") && csv.contains(",failed,"), "{csv}");
+        // the name column is the JSON name; file stays the file name
+        assert!(csv.contains("no_license.json,plain box,,,") && csv.contains("missing_author missing_license"), "{csv}");
         let _ = fs::remove_dir_all(&root);
     }
 }
