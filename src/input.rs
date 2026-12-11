@@ -910,11 +910,18 @@ fn paint_color_keys(rc: &AiPart) -> Vec<String> {
     out
 }
 
-fn same_pbr(a: &MaterialSpec, b: &MaterialSpec) -> bool {
-    (a.metallic - b.metallic).abs() < 1e-4
-        && (a.roughness - b.roughness).abs() < 1e-4
-        && a.emissive == b.emissive
-        && (a.emissive_strength - b.emissive_strength).abs() < 1e-4
+/// True when painting with `paint` instead of making it its own part would visibly lose
+/// something: a clearly more metallic color (0.3 or more above the part) or a glow the part does not
+/// have. Small roughness/metallic differences (skin vs shaded skin) are not worth a warning.
+fn paint_loses_pbr(paint: &MaterialSpec, part: Option<&MaterialSpec>) -> bool {
+    let part_metallic = part.map(|p| p.metallic).unwrap_or(0.0);
+    let glows = |m: &MaterialSpec| m.emissive_strength > 0.0 && m.emissive != [0, 0, 0];
+    let metal_lost = paint.metallic - part_metallic >= 0.3;
+    let glow_lost = glows(paint)
+        && !part.is_some_and(|p| {
+            glows(p) && p.emissive == paint.emissive && (p.emissive_strength - paint.emissive_strength).abs() < 1e-4
+        });
+    metal_lost || glow_lost
 }
 
 /// Warns `paint_pbr_lost` when a painted bit (dots, grid, pattern) uses a palette color whose
@@ -928,9 +935,7 @@ fn paint_pbr_notes(
     let lost: Vec<String> = paint_color_keys(rc)
         .into_iter()
         .filter(|k| {
-            palette.get(k).is_some_and(|m| {
-                m.has_pbr() && !part_pbr.is_some_and(|p| same_pbr(p, m))
-            })
+            palette.get(k).is_some_and(|m| paint_loses_pbr(m, part_pbr))
         })
         .collect();
     if lost.is_empty() {
@@ -939,7 +944,7 @@ fn paint_pbr_notes(
     notes.push(InputNote {
         code: "paint_pbr_lost".to_string(),
         message: format!(
-            "'{}' paints with {} but a painted texture keeps only the color: metallic, roughness and glow come from the part color ({})",
+            "'{}' paints with {} but a painted texture keeps only the color: metal and glow come from the part color ({})",
             rc.name,
             lost.iter().map(|k| format!("'{k}'")).collect::<Vec<_>>().join(", "),
             rc.material.as_deref().or(rc.color.as_deref()).unwrap_or("none")

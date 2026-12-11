@@ -1160,11 +1160,17 @@ fn is_see_through_tri(model: &Model, tri: &Tri) -> bool {
 }
 
 pub fn analyze_visual(model: &Model, tile_size: u32) -> VisualDiag {
+    analyze_visual_posed(model, tile_size, None)
+}
+
+/// Like `analyze_visual`, with the groups posed as in animation `pose = (index, time_sec)`.
+pub fn analyze_visual_posed(model: &Model, tile_size: u32, pose: Option<(usize, f64)>) -> VisualDiag {
     let resolution = tile_size.max(64);
     let w = resolution as usize;
     let h = resolution as usize;
 
-    let (_, cube_worlds, mesh_worlds) = model.compute_world_transforms(None);
+    let posed = pose.map(|(ai, t)| model.evaluate_animation(ai, t));
+    let (_, cube_worlds, mesh_worlds) = model.compute_world_transforms(posed.as_deref());
     let tris = collect_triangles(model, &cube_worlds, &mesh_worlds);
     let meta = collect_part_meta(model);
     let part_count = meta.len();

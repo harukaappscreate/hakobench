@@ -54,7 +54,7 @@ maturin build --release # standalone wheel
 * **Repeat placement**: `repeat` copies a part in a line, a grid, a circle, or scattered over an area (seeded, with `min_gap` and `random_turn`)
 * **Lit preview**: `render --lit` adds a sun with cast shadows and a ground plane to judge the finished look (the GLB is unchanged)
 * **Zero-Vision Visual Diagnostics (zero image tokens required)**:
-  * `lint` runs a 6-view software raster probe to catch `hidden_part` (with exact `occluder` part name), `mostly_buried`, `low_contrast_adjacent`, `pyxel_color_collision`, and `expect_visible` (`front` / `any`) errors in milliseconds using pure JSON
+  * `lint` runs a 6-view software raster probe to catch `hidden_part` (with exact `occluder` part name), `mostly_buried`, `low_contrast_adjacent`, `pyxel_color_collision`, and `expect_visible` (`front` / `any`) errors in milliseconds using pure JSON; a part that an animation brings into view (coins under an opening lid) is not reported as hidden
   * `inspect [--preset pyxel]` reports front aspect ratio, fill ratio, left-right silhouette symmetry score, visible view list, and per-part front exposure (`front_vis`)
 * **Zero-GPU Multi-View UV Projection (`project`)**:
   * Auto-unwraps 6-axis non-overlapping mesh UV charts into a compact packed atlas (`512` / `1024` / `2048` px, 4px gutter bleed)

@@ -1,6 +1,6 @@
 [package]
 name = "hakobench"
-version = "0.8.0"
+version = "0.8.1"
 edition = "2021"
 license = "MIT"
 description = "Headless 3D box & low-poly modeler, rigid animation, and UV projection CLI"

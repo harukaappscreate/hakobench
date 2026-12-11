@@ -54,7 +54,7 @@ maturin build --release # wheel を単体で作る
 * **繰り返し配置**：`repeat` で部品を直線・格子・円・範囲内の散布（乱数の種・`min_gap`・`random_turn`）に並べる
 * **影つきの確認画像**：`render --lit` で太陽の光・落ち影・地面を付けて、完成形を判断できる（GLB は変わらない）
 * **Zero-Vision 視覚診断（画像トークン不要）**：
-  * `lint` が 6 方向ラスタプローブで `hidden_part`（完全隠蔽＋遮蔽パーツ名）・`mostly_buried`・`low_contrast_adjacent`・`pyxel_color_collision`・`expect_visible`（`front` / `any` 必須可視エラー）を数ミリ秒・テキスト JSON のみで検出
+  * `lint` が 6 方向ラスタプローブで `hidden_part`（完全隠蔽＋遮蔽パーツ名）・`mostly_buried`・`low_contrast_adjacent`・`pyxel_color_collision`・`expect_visible`（`front` / `any` 必須可視エラー）を数ミリ秒・テキスト JSON のみで検出。アニメで見えてくる部品（開くふたの下の金貨など）は隠れているとは言わない
   * `inspect [--preset pyxel]` が正面アスペクト比・充填率・左右対称スコア・パーツ別可視面と露出率（`front_vis`）を出力
 * **Zero-GPU マルチビュー UV 投影（`project`）**：
   * 6 軸法線ごとの接続チャートへ自動 UV 展開し、重なりなしの単一アトラス（`512` / `1024` / `2048` px、4px ブリード余白）へ最適化パッキング

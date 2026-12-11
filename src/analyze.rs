@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 
 use crate::math::Vec3;
 use crate::model::{FaceDir, Model};
-use crate::render::{analyze_visual, PartVisEntry, DIAG_VIEW_LABELS};
+use crate::render::{analyze_visual, analyze_visual_posed, PartVisEntry, DIAG_VIEW_LABELS};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct LintIssue {
@@ -493,6 +493,74 @@ pub fn inspect_model(model: &Model, include_part_vis: bool) -> Value {
 /// `below_ground` is reported.
 const GROUND_TOL_UNITS: f64 = 0.25;
 
+fn looks_hidden(p: &PartVisEntry) -> bool {
+    p.total_solo_px >= 4 && p.total_px == 0
+}
+
+fn looks_buried(p: &PartVisEntry) -> bool {
+    if !(p.total_px > 0 && p.total_solo_px >= 16 && p.total_px < 10) {
+        return false;
+    }
+    let max_view_vis_ratio = (0..6)
+        .filter(|&v| p.solo_px[v] > 0)
+        .map(|v| p.view_px[v] as f64 / p.solo_px[v] as f64)
+        .fold(0.0_f64, f64::max);
+    max_view_vis_ratio < 0.12
+}
+
+/// Most poses sampled per animation, and in total, when looking for parts that an
+/// animation brings into view.
+const MAX_POSES_PER_ANIM: usize = 8;
+const MAX_POSES_TOTAL: usize = 32;
+
+/// Sample times of one animation: its keyframe times plus the start, middle and end.
+fn anim_sample_times(anim: &crate::model::Animation) -> Vec<f64> {
+    let mut times: Vec<f64> = vec![0.0, anim.length * 0.5, anim.length];
+    for tr in &anim.tracks {
+        times.extend(tr.keyframes.iter().map(|k| k.time));
+    }
+    times.retain(|t| t.is_finite() && *t >= 0.0);
+    times.sort_by(|a, b| a.total_cmp(b));
+    times.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+    if times.len() > MAX_POSES_PER_ANIM {
+        // keep the ends and spread the rest evenly
+        let n = times.len();
+        times = (0..MAX_POSES_PER_ANIM)
+            .map(|i| times[i * (n - 1) / (MAX_POSES_PER_ANIM - 1)])
+            .collect();
+    }
+    times
+}
+
+/// Names among `candidates` that are visible in at least one sampled animation pose.
+fn parts_shown_in_animations<'a>(model: &Model, candidates: &[&'a str]) -> HashSet<&'a str> {
+    let mut shown: HashSet<&'a str> = HashSet::new();
+    if candidates.is_empty() || model.animations.is_empty() {
+        return shown;
+    }
+    let mut poses_left = MAX_POSES_TOTAL;
+    'anims: for (ai, anim) in model.animations.iter().enumerate() {
+        for t in anim_sample_times(anim) {
+            if poses_left == 0 {
+                break 'anims;
+            }
+            poses_left -= 1;
+            let vis = analyze_visual_posed(model, 128, Some((ai, t)));
+            for p in &vis.parts {
+                if let Some(&name) = candidates.iter().find(|c| **c == p.name) {
+                    if !looks_hidden(p) && !looks_buried(p) {
+                        shown.insert(name);
+                    }
+                }
+            }
+            if shown.len() == candidates.len() {
+                break 'anims;
+            }
+        }
+    }
+    shown
+}
+
 pub fn lint_model(model: &Model, preset_pyxel: bool) -> LintReport {
     let mut errors: Vec<LintIssue> = Vec::new();
     let mut warnings: Vec<LintIssue> = Vec::new();
@@ -785,7 +853,19 @@ pub fn lint_model(model: &Model, preset_pyxel: bool) -> LintReport {
 
     // 4. Zero-Vision visual diagnostics (visibility, occlusion, contrast, expect_visible)
     let vis = analyze_visual(model, 128);
+    // A part hidden in the rest pose may come into view while an animation plays (a coin
+    // inside a chest whose lid opens). Check those parts in sampled animation poses too.
+    let rest_hidden: Vec<&str> = vis
+        .parts
+        .iter()
+        .filter(|p| looks_hidden(p) || looks_buried(p))
+        .map(|p| p.name.as_str())
+        .collect();
+    let shown_in_anim = parts_shown_in_animations(model, &rest_hidden);
     for p in &vis.parts {
+        if shown_in_anim.contains(p.name.as_str()) {
+            continue;
+        }
         if p.total_solo_px >= 4 && p.total_px == 0 {
             let occ = p
                 .overall_occluder
@@ -1098,6 +1178,34 @@ mod tests {
 
     fn codes(report: &LintReport) -> Vec<String> {
         report.warnings.iter().map(|w| w.code.clone()).collect()
+    }
+
+    #[test]
+    fn test_part_shown_by_animation_is_not_hidden() {
+        let src = r##"{ "name": "chest", "palette": { "wood": "#8a5a32", "gold": "#e9c35b" },
+            "groups": [ { "name": "root", "pivot": [0, 0, 0] }, { "name": "lid", "parent": "root", "pivot": [0, 10, 5] } ],
+            "parts": [
+              { "name": "body", "group": "root", "from": [-8, 0, -5], "size": [16, 10, 10], "color": "wood" },
+              { "name": "lid", "group": "lid", "from": [-8, 10, -5], "size": [16, 4, 10], "color": "wood" },
+              { "name": "coins", "group": "root", "from": [-4, 10, -2], "size": [8, 1, 4], "color": "gold" },
+              { "name": "secret", "group": "root", "from": [-2, 2, -1], "size": [2, 2, 2], "color": "gold" }
+            ],
+            "animations": [ { "name": "open", "length": 1.0, "loop": "hold",
+              "tracks": { "lid": { "rot": [[0, [0, 0, 0]], [1, [70, 0, 0]]] } } } ] }"##;
+        let model = parse_ai_json(src, false).unwrap();
+        let hidden: Vec<String> = lint_model(&model, false)
+            .warnings
+            .iter()
+            .filter(|w| w.code == "hidden_part")
+            .map(|w| w.message.clone())
+            .collect();
+        assert_eq!(hidden.len(), 1, "{hidden:?}");
+        assert!(hidden[0].contains("'secret'"), "{hidden:?}");
+
+        // Without the animation the coins under the closed lid are reported.
+        let still = src.replace(r#""rot": [[0, [0, 0, 0]], [1, [70, 0, 0]]]"#, r#""rot": [[0, [0, 0, 0]], [1, [0, 0, 0]]]"#);
+        let report = lint_model(&parse_ai_json(&still, false).unwrap(), false);
+        assert_eq!(report.warnings.iter().filter(|w| w.code == "hidden_part").count(), 2);
     }
 
     #[test]
