@@ -12,6 +12,7 @@ mod input;
 mod math;
 mod media_match;
 mod model;
+mod pack;
 mod pattern;
 mod project;
 mod render;
@@ -29,7 +30,7 @@ use std::time::Instant;
 
 use serde_json::{json, Value};
 
-use crate::analyze::{apply_lint_view, inspect_model, lint_model, parse_min_severity};
+use crate::analyze::{apply_lint_view, inspect_model, lint_model, parse_min_severity, LintReport};
 use crate::bbmodel::{export_bbmodel, parse_bbmodel};
 use crate::codec::{encode_png, quantize_rgb_pyxel, quantize_rgba_image_pyxel};
 use crate::glb::export_glb;
@@ -65,6 +66,7 @@ fn run() -> Result<(), String> {
         "render" => cmd_render(&args[1..]),
         "inspect" => cmd_inspect(&args[1..]),
         "lint" => cmd_lint(&args[1..]),
+        "pack" => cmd_pack(&args[1..]),
         "match" => cmd_match(&args[1..]),
         "project" => cmd_project(&args[1..]),
         "sprite" => cmd_sprite(&args[1..]),
@@ -82,12 +84,15 @@ hakobench - headless 3D box & low-poly modeler, rigid animation, and UV projecti
 USAGE:
   hakobench spec    [--schema]
   hakobench build   <input.json|-> [--glb out.glb] [--bbmodel out.bbmodel] [--render out.png]
-                    [--strip anim:4:out.png] [--views 4|6|ref] [--lit] [--outline auto|on|off] [--bones] [--size 512] [--preset pyxel] [--strict]
+                    [--strip anim:4:out.png] [--views 4|6|ref] [--lit] [--outline auto|on|off] [--bones] [--size 512] [--preset pyxel]
+                    [--strict] [--profile full|scene] [--min-severity high|medium|low]
   hakobench convert <in.bbmodel> -o <out.glb> [--preset pyxel]
   hakobench render  <in.json|in.bbmodel> -o <out.png> [--views 4|6|ref] [--anim <name>] [--time <sec>]
                     [--frames N] [--lit] [--outline auto|on|off] [--bones] [--size 512] [--preset pyxel]
   hakobench inspect <in.json|in.bbmodel> [--preset pyxel]
   hakobench lint    <in.json|in.bbmodel> [--preset pyxel] [--profile full|scene] [--min-severity high|medium|low] [--strict]
+  hakobench pack    <folder> -o <out_folder> [--strict] [--profile full|scene] [--min-severity high|medium|low]
+                    [--size 256] [--cols 4] [--lit] [--preset pyxel]
   hakobench match   <media.(png|jpg|jpeg|mp4|mov|webm)> [<in.json|in.bbmodel>]
                     [--layout auto|2x2|single] [--frames N] [--times t0,t1,t2,t3]
                     [--bg-tol 28] [--preset pyxel] [--sheet out.png] [--diff out.png] [--size 160]
@@ -194,8 +199,52 @@ fn cmd_spec(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// Reads `--profile full|scene` / `--min-severity high|medium|low` at `args[*i]`
+/// (shared by `lint`, `build` and `pack`). Returns false when the flag is not one of them.
+fn parse_lint_view_flag(
+    args: &[String],
+    i: &mut usize,
+    profile: &mut Option<String>,
+    min_severity: &mut Option<&'static str>,
+) -> Result<bool, String> {
+    match args[*i].as_str() {
+        "--profile" => {
+            *i += 1;
+            let val = args
+                .get(*i)
+                .ok_or_else(|| "--profile requires full|scene".to_string())?;
+            match val.as_str() {
+                "full" | "scene" => *profile = Some(val.clone()),
+                other => return Err(format!("invalid --profile '{other}' (expected full|scene)")),
+            }
+            Ok(true)
+        }
+        "--min-severity" => {
+            *i += 1;
+            let val = args
+                .get(*i)
+                .ok_or_else(|| "--min-severity requires high|medium|low".to_string())?;
+            *min_severity = Some(parse_min_severity(val)?);
+            Ok(true)
+        }
+        _ => Ok(false),
+    }
+}
+
+/// Applies `--profile` / `--min-severity` to a lint report (no flags = report unchanged).
+fn apply_view_flags(report: &mut LintReport, profile: Option<String>, min_severity: Option<&'static str>) {
+    if profile.is_some() || min_severity.is_some() {
+        // scene: big scenes produce hundreds of cosmetic notes; show high+medium, high first.
+        let prof = profile.unwrap_or_else(|| "full".to_string());
+        let default_min = if prof == "scene" { "medium" } else { "low" };
+        apply_lint_view(report, &prof, min_severity.unwrap_or(default_min));
+    }
+}
+
 fn cmd_build(args: &[String]) -> Result<(), String> {
     let mut input: Option<String> = None;
+    let mut profile: Option<String> = None;
+    let mut min_severity: Option<&'static str> = None;
     let mut out_glb: Option<String> = None;
     let mut out_bbmodel: Option<String> = None;
     let mut out_render: Option<String> = None;
@@ -206,6 +255,10 @@ fn cmd_build(args: &[String]) -> Result<(), String> {
 
     let mut i = 0;
     while i < args.len() {
+        if parse_lint_view_flag(args, &mut i, &mut profile, &mut min_severity)? {
+            i += 1;
+            continue;
+        }
         match args[i].as_str() {
             "--glb" => {
                 i += 1;
@@ -288,7 +341,8 @@ fn cmd_build(args: &[String]) -> Result<(), String> {
 
     let in_path = input.ok_or_else(|| "missing <input.json|->".to_string())?;
     let model = load_model_auto(&in_path, preset_pyxel)?;
-    let report = lint_model(&model, preset_pyxel);
+    let mut report = lint_model(&model, preset_pyxel);
+    apply_view_flags(&mut report, profile, min_severity);
 
     if !report.errors.is_empty() || (strict && !report.warnings.is_empty()) {
         let report_json = serde_json::to_string_pretty(&report)
@@ -570,6 +624,87 @@ fn cmd_inspect(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+fn cmd_pack(args: &[String]) -> Result<(), String> {
+    let mut input: Option<String> = None;
+    let mut out_dir: Option<String> = None;
+    let mut profile: Option<String> = None;
+    let mut min_severity: Option<&'static str> = None;
+    let mut opts = pack::PackOptions {
+        strict: false,
+        size: 256,
+        cols: 4,
+        lit: false,
+        preset_pyxel: false,
+    };
+    let mut i = 0;
+    while i < args.len() {
+        if parse_lint_view_flag(args, &mut i, &mut profile, &mut min_severity)? {
+            i += 1;
+            continue;
+        }
+        match args[i].as_str() {
+            "-o" | "--out" => {
+                i += 1;
+                out_dir = Some(args.get(i).ok_or_else(|| "-o requires an output folder".to_string())?.clone());
+            }
+            "--strict" => opts.strict = true,
+            "--lit" => opts.lit = true,
+            "--size" => {
+                i += 1;
+                let val = args.get(i).ok_or_else(|| "--size requires pixels".to_string())?;
+                opts.size = val.parse().map_err(|_| format!("invalid --size '{val}'"))?;
+                if !(64..=1024).contains(&opts.size) {
+                    return Err("--size must be 64..1024".to_string());
+                }
+            }
+            "--cols" => {
+                i += 1;
+                let val = args.get(i).ok_or_else(|| "--cols requires a number".to_string())?;
+                opts.cols = val.parse().map_err(|_| format!("invalid --cols '{val}'"))?;
+            }
+            "--preset" => {
+                i += 1;
+                let val = args.get(i).ok_or_else(|| "--preset requires a value".to_string())?;
+                opts.preset_pyxel = parse_preset_value(val)?;
+            }
+            "-h" | "--help" => {
+                print_usage();
+                return Ok(());
+            }
+            s if s.starts_with('-') => return Err(format!("unknown flag '{s}'")),
+            s => {
+                if input.is_none() {
+                    input = Some(s.to_string());
+                } else {
+                    return Err(format!("unexpected positional argument '{s}'"));
+                }
+            }
+        }
+        i += 1;
+    }
+    let in_dir = input.ok_or_else(|| "missing <folder> with model .json files".to_string())?;
+    let out_dir = out_dir.ok_or_else(|| "missing -o <output folder>".to_string())?;
+    if std::path::Path::new(&in_dir) == std::path::Path::new(&out_dir) {
+        return Err("-o must be a different folder from the input folder".to_string());
+    }
+    let view = |r: &mut LintReport| apply_view_flags(r, profile.clone(), min_severity);
+    let (summary, all_ok) = pack::run_pack(
+        std::path::Path::new(&in_dir),
+        std::path::Path::new(&out_dir),
+        &opts,
+        &load_model_auto,
+        &view,
+    )?;
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&summary).map_err(|e| format!("failed to format output: {e}"))?
+    );
+    if !all_ok {
+        process::exit(1);
+    }
+    Ok(())
+}
+
 fn cmd_lint(args: &[String]) -> Result<(), String> {
     let mut input: Option<String> = None;
     let mut preset_pyxel = false;
@@ -588,24 +723,8 @@ fn cmd_lint(args: &[String]) -> Result<(), String> {
                 preset_pyxel = parse_preset_value(val)?;
             }
             "--strict" => strict = true,
-            "--profile" => {
-                i += 1;
-                let val = args
-                    .get(i)
-                    .ok_or_else(|| "--profile requires full|scene".to_string())?;
-                match val.as_str() {
-                    "full" | "scene" => profile = Some(val.clone()),
-                    other => {
-                        return Err(format!("invalid --profile '{other}' (expected full|scene)"))
-                    }
-                }
-            }
-            "--min-severity" => {
-                i += 1;
-                let val = args
-                    .get(i)
-                    .ok_or_else(|| "--min-severity requires high|medium|low".to_string())?;
-                min_severity = Some(parse_min_severity(val)?);
+            "--profile" | "--min-severity" => {
+                parse_lint_view_flag(args, &mut i, &mut profile, &mut min_severity)?;
             }
             "-h" | "--help" => {
                 print_usage();
@@ -626,12 +745,7 @@ fn cmd_lint(args: &[String]) -> Result<(), String> {
     let in_path = input.ok_or_else(|| "missing input path".to_string())?;
     let model = load_model_auto(&in_path, preset_pyxel)?;
     let mut report = lint_model(&model, preset_pyxel);
-    if profile.is_some() || min_severity.is_some() {
-        // scene: big scenes produce hundreds of cosmetic notes; show high+medium, high first.
-        let prof = profile.unwrap_or_else(|| "full".to_string());
-        let default_min = if prof == "scene" { "medium" } else { "low" };
-        apply_lint_view(&mut report, &prof, min_severity.unwrap_or(default_min));
-    }
+    apply_view_flags(&mut report, profile, min_severity);
     println!(
         "{}",
         serde_json::to_string_pretty(&report)

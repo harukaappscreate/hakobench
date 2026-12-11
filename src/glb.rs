@@ -200,6 +200,78 @@ pub(crate) fn face_is_translucent(model: &Model, face: &crate::model::Face) -> b
     })
 }
 
+/// True when every texel in the pixel box `[x0, x1) x [y0, y1)` of `tex` is fully opaque.
+fn texels_opaque(tex: &crate::model::Texture, x0: usize, x1: usize, y0: usize, y1: usize) -> bool {
+    let w = tex.width as usize;
+    (y0..y1).all(|y| (x0..x1).all(|x| tex.rgba.pixels[(y * w + x) * 4 + 3] == 255))
+}
+
+/// True when a cube face's paint has no see-through or cut-out texel.
+fn face_is_opaque(model: &Model, face: &crate::model::Face) -> bool {
+    let Some(tex) = model.textures.get(face.texture) else {
+        return false;
+    };
+    if tex.width == 0 || tex.height == 0 || tex.uv_width <= 0.0 || tex.uv_height <= 0.0 {
+        return false;
+    }
+    let sx = tex.width as f64 / tex.uv_width;
+    let sy = tex.height as f64 / tex.uv_height;
+    let x0 = (face.uv[0].min(face.uv[2]) * sx).floor().max(0.0) as usize;
+    let x1 = ((face.uv[0].max(face.uv[2]) * sx).ceil() as usize).min(tex.width as usize);
+    let y0 = (face.uv[1].min(face.uv[3]) * sy).floor().max(0.0) as usize;
+    let y1 = ((face.uv[1].max(face.uv[3]) * sy).ceil() as usize).min(tex.height as usize);
+    texels_opaque(tex, x0, x1, y0, y1)
+}
+
+/// True when the mesh is a closed surface: every edge (matched by position) is shared by
+/// exactly two triangles, so drawing only the front faces never shows a hole.
+fn mesh_is_closed(positions: &[[f32; 3]], indices: &[u32]) -> bool {
+    let key = |i: u32| {
+        let p = positions[i as usize];
+        [
+            (p[0] * 1.0e5).round() as i64,
+            (p[1] * 1.0e5).round() as i64,
+            (p[2] * 1.0e5).round() as i64,
+        ]
+    };
+    let mut edges: std::collections::HashMap<([i64; 3], [i64; 3]), u32> = std::collections::HashMap::new();
+    for t in indices.chunks_exact(3) {
+        for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+            let (ka, kb) = (key(a), key(b));
+            if ka == kb {
+                continue;
+            }
+            let e = if ka < kb { (ka, kb) } else { (kb, ka) };
+            *edges.entry(e).or_insert(0) += 1;
+        }
+    }
+    !edges.is_empty() && edges.values().all(|&c| c == 2)
+}
+
+/// True when the texels each triangle of a textured mesh samples (box around its three
+/// UVs) are all opaque.
+fn mesh_uvs_opaque(tex: &crate::model::Texture, uvs: &[[f32; 2]], indices: &[u32]) -> bool {
+    if uvs.is_empty() || tex.width == 0 || tex.height == 0 {
+        return false;
+    }
+    let (w, h) = (tex.width as f32, tex.height as f32);
+    indices.chunks_exact(3).all(|t| {
+        let (mut u0, mut u1, mut v0, mut v1) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
+        for &i in t {
+            let uv = uvs[i as usize];
+            u0 = u0.min(uv[0]);
+            u1 = u1.max(uv[0]);
+            v0 = v0.min(uv[1]);
+            v1 = v1.max(uv[1]);
+        }
+        let x0 = (u0 * w).floor().max(0.0) as usize;
+        let x1 = ((u1 * w).ceil() as usize).min(tex.width as usize);
+        let y0 = (v0 * h).floor().max(0.0) as usize;
+        let y1 = ((v1 * h).ceil() as usize).min(tex.height as usize);
+        texels_opaque(tex, x0, x1, y0, y1)
+    })
+}
+
 /// glTF `emissiveFactor` for a palette color with a glow (same rule for meshes and cubes).
 fn emissive_factor(mat: &MaterialSpec) -> Option<[f32; 3]> {
     if mat.emissive_strength > 0.0 && mat.emissive != [0, 0, 0] {
@@ -388,6 +460,34 @@ pub fn export_glb(model: &Model) -> Result<Vec<u8>, String> {
         mi
     };
 
+    // A closed, fully opaque textured part does not need the atlas material's cut-out
+    // (MASK) and two-sided drawing: it gets an OPAQUE, one-sided copy, lighter for engines.
+    let mut opaque_variant_of: BTreeMap<usize, usize> = BTreeMap::new();
+    let mut atlas_opaque_material = |materials: &mut Vec<Value>, base_mat: usize| -> usize {
+        if materials[base_mat].get("alphaMode").and_then(|a| a.as_str()) != Some("MASK") {
+            return base_mat;
+        }
+        if let Some(&mi) = opaque_variant_of.get(&base_mat) {
+            return mi;
+        }
+        let mut mj = materials[base_mat].clone();
+        if let Some(o) = mj.as_object_mut() {
+            o.remove("alphaMode");
+            o.remove("alphaCutoff");
+            o.insert("doubleSided".to_string(), json!(false));
+            let base_name = o
+                .get("name")
+                .and_then(|n| n.as_str())
+                .map(|n| n.to_string())
+                .unwrap_or_else(|| format!("atlas{base_mat}"));
+            o.insert("name".to_string(), json!(format!("{base_name}_opaque")));
+        }
+        let mi = materials.len();
+        materials.push(mj);
+        opaque_variant_of.insert(base_mat, mi);
+        mi
+    };
+
     // 2. Meshes: Box-UV cubes + Procedural low-poly MeshParts
     let mut meshes: Vec<Value> = Vec::new();
     let mut cube_to_mesh: Vec<Option<usize>> = vec![None; model.cubes.len()];
@@ -409,8 +509,10 @@ pub fn export_glb(model: &Model) -> Result<Vec<u8>, String> {
             }
         }
 
+        let closed = cube.faces.iter().all(|f| f.is_some());
         let mut primitives = Vec::with_capacity(by_tex.len());
         for ((tex_idx, translucent), face_list) in by_tex {
+            let opaque = closed && !translucent && face_list.iter().all(|(_, f)| face_is_opaque(model, f));
             let (uv_w, uv_h) = model
                 .textures
                 .get(tex_idx)
@@ -452,6 +554,9 @@ pub fn export_glb(model: &Model) -> Result<Vec<u8>, String> {
             } else {
                 tex_idx
             };
+            if !has_fallback_cube_mat && opaque {
+                mat_idx = atlas_opaque_material(&mut materials, mat_idx);
+            }
             if let (false, Some(spec)) = (has_fallback_cube_mat, cube.pbr.as_ref()) {
                 mat_idx = atlas_pbr_material(&mut materials, mat_idx, spec);
             }
@@ -487,6 +592,9 @@ pub fn export_glb(model: &Model) -> Result<Vec<u8>, String> {
             if uvs.len() == mp.positions.len() && tex_idx < model.textures.len() {
                 let uv_acc = bin.push_f32_vec2(uvs, Some(TARGET_ARRAY_BUFFER));
                 let mut mat_idx = tex_idx;
+                if mesh_uvs_opaque(&model.textures[tex_idx], uvs, &mp.indices) && mesh_is_closed(&mp.positions, &mp.indices) {
+                    mat_idx = atlas_opaque_material(&mut materials, mat_idx);
+                }
                 if let Some(spec) = model.materials.get(mp.material).filter(|m| m.has_pbr()) {
                     mat_idx = atlas_pbr_material(&mut materials, tex_idx, spec);
                 }
@@ -909,6 +1017,31 @@ mod tests {
         // iron cubes share one material copy; no material is left unused.
         assert_eq!(gltf["materials"].as_array().unwrap().len(), 3);
         assert!(gltf["asset"].get("copyright").is_none());
+    }
+
+    #[test]
+    fn test_opaque_closed_parts_are_one_sided() {
+        let src = r##"{ "name": "cut", "palette": { "leaf": "#3a7a3a", "clear": "#00000000" },
+            "parts": [
+              { "name": "leafy", "from": [0, 0, 0], "size": [8, 8, 1], "color": "leaf",
+                "faces": { "north": { "fill": "leaf", "grid": ["aa..", "a..a"], "legend": { "a": "clear" } } } },
+              { "name": "open_box", "from": [10, 0, 0], "size": [4, 4, 4], "color": "leaf", "faces": { "south": "none" } },
+              { "name": "solid", "from": [16, 0, 0], "size": [4, 4, 4], "color": "leaf" },
+              { "name": "lid", "shape": "extrude", "axis": "x", "pos": [0, 10, 0], "depth": 8, "color": "leaf",
+                "open": true, "thickness": 0.5, "profile": [[4, 0], [3, 3], [0, 4], [-3, 3], [-4, 0]],
+                "pattern": { "type": "plank", "colors": ["#222222", "leaf"] } }
+            ] }"##;
+        let gltf = glb_json(&export_glb(&parse_ai_json(src, false).unwrap()).unwrap());
+        for name in ["leafy", "open_box"] {
+            let m = node_material(&gltf, name);
+            assert_eq!(m["alphaMode"], "MASK", "{name}: {m}");
+            assert_eq!(m["doubleSided"], true, "{name}: {m}");
+        }
+        for name in ["solid", "lid"] {
+            let m = node_material(&gltf, name);
+            assert!(m.get("alphaMode").is_none(), "{name}: {m}");
+            assert_eq!(m["doubleSided"], false, "{name}: {m}");
+        }
     }
 
     #[test]

@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Unit tests
+        run: cargo test
+      - name: Build the examples (strict lint) and write GLBs
+        run: |
+          cargo build --release
+          ./target/release/hakobench pack examples -o ci-out --strict
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check every GLB with the Khronos glTF Validator
+        run: |
+          npm install --no-save gltf-validator@2.0.0-dev.3.10
+          node .github/validate-glb.mjs ci-out/*.glb

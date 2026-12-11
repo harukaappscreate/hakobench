@@ -224,6 +224,34 @@ pub fn render_views_png(model: &Model, opts: &RenderOptions) -> Result<Vec<u8>, 
     encode_png(img_w, img_h, &canvas)
 }
 
+/// Renders one unlabeled ISO view (the catalog preview of `pack`) as RGBA pixels.
+pub fn render_preview_rgba(model: &Model, size: u32, lit: bool, outline: OutlineMode) -> Vec<u8> {
+    let (group_worlds, cube_worlds, mesh_worlds) = model.compute_world_transforms(None);
+    let tris = collect_triangles(model, &cube_worlds, &mesh_worlds);
+    let (center, radius) = compute_bounds(&tris);
+    let lit_scene = lit.then(|| LitScene::build(&tris, center, radius));
+    render_single_view(
+        model,
+        &tris,
+        &group_worlds,
+        center,
+        radius,
+        Vec3::new(0.65, 0.45, -0.75).normalize(),
+        Vec3::new(0.0, 1.0, 0.0),
+        "",
+        false,
+        outline,
+        size as usize,
+        size as usize,
+        lit_scene.as_ref(),
+    )
+}
+
+/// Draws `text` in the small built-in capital font (2x scale, 8 px per character).
+pub fn draw_caption(buf: &mut [u8], w: usize, h: usize, x0: usize, y0: usize, text: &str) {
+    draw_label(buf, w, h, x0, y0, text);
+}
+
 /// Renders an animation filmstrip PNG (`frames` horizontal ISO tiles with shared framing).
 pub fn render_anim_strip_png(
     model: &Model,
@@ -1736,6 +1764,7 @@ fn glyph_3x5(ch: u8) -> [u8; 5] {
         b':' => [0b000, 0b010, 0b000, 0b010, 0b000],
         b'-' => [0b000, 0b000, 0b111, 0b000, 0b000],
         b'%' => [0b101, 0b001, 0b010, 0b100, 0b101],
+        b'_' => [0b000, 0b000, 0b000, 0b000, 0b111],
         _ => [0; 5],
     }
 }

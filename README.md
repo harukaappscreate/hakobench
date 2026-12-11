@@ -49,7 +49,7 @@ maturin build --release # standalone wheel
 ## Supported Shapes, Diagnostics & UV Projection
 
 * **Box primitive (`cube`)**: Pixel painting via `fill` / `dots` / `grid` / `legend`, JSON-written `pattern` textures (`brick` / `tile` / `plank` / `stripe` / `noise`), PNG/JPEG `image` files on faces (signs, posters, labels; whole picture or a `rect` of it, path relative to the JSON; up to 256 px by default, `max_px` up to 1024 for fine text), automatic Box UV packing, and optional `bevel` corners; palette `metallic` / `roughness` / `emissive` carry over to the cube's textured GLB material
-* **9 procedural low-poly shapes**: `cylinder` / `cone`, `sphere` (ellipsoid), `capsule`, `torus`, `lathe` (revolved profile), `extrude` (flat outline made solid: gable roofs, stairs, L-shaped walls; takes a `pattern` that runs around the outline, e.g. tiled roofs or a planked rounded lid), `tube` (curved spine), and `strand` (curved crescent/diamond ribbon & hair lock with `orient_center`, `widths`, `thickness`, `twist`, and `subdiv`), plus `smooth: true | false` and `scale: [sx, sy, sz]`
+* **9 procedural low-poly shapes**: `cylinder` / `cone`, `sphere` (ellipsoid), `capsule`, `torus`, `lathe` (revolved profile), `extrude` (flat outline made solid: gable roofs, stairs, L-shaped walls; takes a `pattern` that runs around the outline, e.g. tiled roofs or a planked rounded lid; `open: true` + `thickness` makes a bent plate along an open line, e.g. a hollow lid), `tube` (curved spine), and `strand` (curved crescent/diamond ribbon & hair lock with `orient_center`, `widths`, `thickness`, `twist`, and `subdiv`), plus `smooth: true | false` and `scale: [sx, sy, sz]`
 * **Author & license**: top-level `author` / `license` (e.g. `"CC0-1.0"`) are written to the GLB `asset.copyright`, so a model taken out of an asset pack still carries them
 * **Repeat placement**: `repeat` copies a part in a line, a grid, a circle, or scattered over an area (seeded, with `min_gap` and `random_turn`)
 * **Lit preview**: `render --lit` adds a sun with cast shadows and a ground plane to judge the finished look (the GLB is unchanged)
@@ -118,7 +118,8 @@ With a chat-only AI (no terminal), you can still paste the `spec` output into th
 | Command | Purpose |
 |---|---|
 | `hakobench spec [--schema]` | Print the compact AI specification (or JSON Schema) |
-| `hakobench build <in.json\|-> ...` | Build `.glb` / `.bbmodel` / multi-view PNG / strip PNG from declarative JSON |
+| `hakobench build <in.json\|-> ...` | Build `.glb` / `.bbmodel` / multi-view PNG / strip PNG from declarative JSON (`--strict` with `--profile` / `--min-severity` like `lint`) |
+| `hakobench pack <folder> -o <out_folder> [--strict] [--min-severity ...] [--size 256] [--cols 4] [--lit]` | Build every model JSON in a folder for an asset pack: GLBs, unlabeled ISO previews, and a catalog (`catalog.csv` / `.md` / `.json` with author, license, size in m, triangles, GLB size, status, plus `catalog.png` with all previews) |
 | `hakobench convert <in.bbmodel> -o <out.glb> [--preset pyxel]` | Convert `.bbmodel` headlessly to `.glb` |
 | `hakobench render <in.json\|in.bbmodel> -o <out.png> [--views 4\|6\|ref] [--anim name] [--time sec] [--frames N] [--lit] [--outline auto\|on\|off] [--bones] [--size 512] [--preset pyxel]` | Render studio multi-view or animation-strip PNG on CPU |
 | `hakobench inspect <in.json\|in.bbmodel> [--preset pyxel]` | Report bounds, triangle/bone counts, animations, and Zero-Vision visual metrics |

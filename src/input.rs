@@ -86,7 +86,8 @@ struct AiPart {
     w: Option<f64>,
     t: Option<f64>,
     widths: Option<Vec<f64>>,
-    thickness: Option<Vec<f64>>,
+    /// strand: one number or one per point; extrude (`open: true`): the plate thickness.
+    thickness: Option<NumOrList>,
     twist: Option<Vec<f64>>,
     orient_center: Option<[f64; 3]>,
     cross: Option<String>,
@@ -96,10 +97,30 @@ struct AiPart {
     /// Extrude: profile depth and direction.
     depth: Option<f64>,
     axis: Option<String>,
+    /// Extrude: `open: true` reads `profile` as an open line and makes a bent plate
+    /// `thickness` (or `t`) units thick along it (a hollow lid, a curved wall, a gutter).
+    open: Option<bool>,
     /// Pattern texture for every face of a plain cube (faces can override).
     pattern: Option<Value>,
     /// Image file for every face of a plain cube (faces can override).
     image: Option<Value>,
+}
+
+/// A number or a list of numbers (`"thickness": 0.6` or `"thickness": [0.6, 0.4]`).
+#[derive(Debug, Deserialize, Serialize, Clone)]
+#[serde(untagged)]
+enum NumOrList {
+    One(f64),
+    Many(Vec<f64>),
+}
+
+impl NumOrList {
+    fn first(&self) -> Option<f64> {
+        match self {
+            NumOrList::One(v) => Some(*v),
+            NumOrList::Many(v) => v.first().copied(),
+        }
+    }
 }
 
 #[derive(Debug, Deserialize, Serialize, Default, Clone)]
@@ -870,6 +891,96 @@ fn parse_string_array(arr: &[Value], field: &str) -> Result<Vec<String>, String>
     Ok(out)
 }
 
+/// Outline of a bent plate: the open line `line` plus the same line moved `t` units to the
+/// inside (toward the line that would close it from the last point back to the first; a
+/// straight line moves to its left). Corners get mitred joints.
+#[allow(clippy::needless_range_loop)]
+fn open_plate_outline(line: &[[f64; 2]], t: f64) -> Result<Vec<[f64; 2]>, String> {
+    if !(t.is_finite() && t > 0.0) {
+        return Err("'thickness' must be a positive number".to_string());
+    }
+    let mut pts: Vec<[f64; 2]> = Vec::with_capacity(line.len());
+    for &p in line {
+        if !p[0].is_finite() || !p[1].is_finite() {
+            return Err("profile has a non-finite number".to_string());
+        }
+        if pts.last().is_some_and(|q: &[f64; 2]| (q[0] - p[0]).abs() < 1e-9 && (q[1] - p[1]).abs() < 1e-9) {
+            continue;
+        }
+        pts.push(p);
+    }
+    if pts.len() < 2 {
+        return Err("an open profile needs at least 2 different points".to_string());
+    }
+    let n = pts.len();
+    // Which side is "inside": sign of the area of the line closed back to its start.
+    let area2: f64 = (0..n)
+        .map(|i| {
+            let (a, b) = (pts[i], pts[(i + 1) % n]);
+            a[0] * b[1] - b[0] * a[1]
+        })
+        .sum();
+    let side = if area2 < -1e-9 { -1.0 } else { 1.0 };
+    let seg_normal = |i: usize| -> [f64; 2] {
+        let (a, b) = (pts[i], pts[i + 1]);
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let l = (dx * dx + dy * dy).sqrt();
+        [-dy / l * side, dx / l * side]
+    };
+    // An end slides along the line joining the two ends (so a lid's rim stays flat on the
+    // box), as far as needed to keep the plate `t` thick; a straight plate just moves sideways.
+    let end_offset = |end: usize, other: usize, seg: usize| -> [f64; 2] {
+        let nn = seg_normal(seg);
+        let (cx, cy) = (pts[other][0] - pts[end][0], pts[other][1] - pts[end][1]);
+        let cl = (cx * cx + cy * cy).sqrt();
+        if cl > 1e-9 {
+            let (cx, cy) = (cx / cl, cy / cl);
+            let along = cx * nn[0] + cy * nn[1]; // how much the chord points inward
+            if along > 0.25 {
+                let sdist = t / along;
+                return [cx * sdist, cy * sdist];
+            }
+        }
+        [nn[0] * t, nn[1] * t]
+    };
+    let mut inner = Vec::with_capacity(n);
+    for i in 0..n {
+        let off = if i == 0 {
+            end_offset(0, n - 1, 0)
+        } else if i == n - 1 {
+            end_offset(n - 1, 0, n - 2)
+        } else {
+            let (n1, n2) = (seg_normal(i - 1), seg_normal(i));
+            let (bx, by) = (n1[0] + n2[0], n1[1] + n2[1]);
+            let bl = (bx * bx + by * by).sqrt();
+            if bl < 1e-9 {
+                return Err(format!("the line turns back on itself at point {i}"));
+            }
+            let (bx, by) = (bx / bl, by / bl);
+            let cos_half = bx * n1[0] + by * n1[1];
+            if cos_half < 0.25 {
+                return Err(format!("the corner at point {i} is too sharp for a plate; round it with more points"));
+            }
+            [bx * t / cos_half, by * t / cos_half]
+        };
+        inner.push([pts[i][0] + off[0], pts[i][1] + off[1]]);
+    }
+    // A thickness bigger than the curve allows flips inner segments backwards.
+    for i in 0..n - 1 {
+        let (o0, o1, i0, i1) = (pts[i], pts[i + 1], inner[i], inner[i + 1]);
+        let dot = (o1[0] - o0[0]) * (i1[0] - i0[0]) + (o1[1] - o0[1]) * (i1[1] - i0[1]);
+        if dot <= 0.0 {
+            return Err(format!(
+                "thickness {t} is too big for this line (the inner side turns back near points {i}-{}); use a smaller thickness or a gentler curve",
+                i + 1
+            ));
+        }
+    }
+    let mut outline = pts;
+    outline.extend(inner.into_iter().rev());
+    Ok(outline)
+}
+
 /// Palette keys a part paints with (face fills, dots, grid legends, pattern colors).
 fn paint_color_keys(rc: &AiPart) -> Vec<String> {
     fn pattern_keys(v: &Value, out: &mut Vec<String>) {
@@ -1187,6 +1298,28 @@ fn build_procedural_raw(
                 }
             };
             let pos = rc.pos.unwrap_or([0.0, 0.0, 0.0]);
+            if rc.open == Some(true) {
+                let t = rc.thickness.as_ref().and_then(|v| v.first()).or(rc.t).ok_or_else(|| {
+                    format!("part '{}' (extrude) has open: true and needs 'thickness' (plate thickness in units)", rc.name)
+                })?;
+                let outline = open_plate_outline(profile, t).map_err(|e| format!("part '{}' (extrude): {e}", rc.name))?;
+                return gen_extrude(pos, &outline, depth, axis).map_err(|e| {
+                    if e.contains("cross") {
+                        format!(
+                            "part '{}' (extrude): thickness {t} is too big for this line (the inner side crosses itself); use a smaller thickness or a gentler curve",
+                            rc.name
+                        )
+                    } else {
+                        format!("part '{}' (extrude): {e}", rc.name)
+                    }
+                });
+            }
+            if rc.thickness.is_some() || rc.t.is_some() {
+                return Err(format!(
+                    "part '{}' (extrude) has 'thickness' but no \"open\": true; thickness makes a plate along an open line",
+                    rc.name
+                ));
+            }
             gen_extrude(pos, profile, depth, axis).map_err(|e| format!("part '{}' (extrude): {e}", rc.name))
         }
         "tube" => {
@@ -1225,7 +1358,10 @@ fn build_procedural_raw(
                 return Err(format!("part '{}' (strand) requires 'widths' or 'w'", rc.name));
             };
             let thickness: Vec<f64> = if let Some(ref ts) = rc.thickness {
-                ts.clone()
+                match ts {
+                    NumOrList::One(t) => vec![*t; points.len()],
+                    NumOrList::Many(v) => v.clone(),
+                }
             } else if let Some(t) = rc.t {
                 vec![t; points.len()]
             } else {
@@ -2011,6 +2147,28 @@ fn build_track(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_open_extrude_plate() {
+        // A half-round lid line, 0.5 units thick, growing toward the closing line (inside).
+        let arc = [[4.0, 0.0], [3.0, 3.0], [0.0, 4.0], [-3.0, 3.0], [-4.0, 0.0]];
+        let o = open_plate_outline(&arc, 0.5).unwrap();
+        assert_eq!(o.len(), 10);
+        assert!(o[7][1] > 3.0 && o[7][1] < 4.0, "inner apex should sit below the outer one: {:?}", o[7]);
+        assert!(o[5][1].abs() < 1e-9 && o[9][1].abs() < 1e-9, "rim stays on the closing line: {o:?}");
+        let r = |p: [f64; 2]| (p[0] * p[0] + p[1] * p[1]).sqrt();
+        assert!(r(o[7]) < r(arc[2]), "{o:?}");
+        // Too thick for the curve, too few points, and thickness without open: true.
+        assert!(open_plate_outline(&[[0.0, 0.0]], 1.0).is_err());
+        let bad = r##"{ "name": "x", "parts": [ { "name": "lid", "shape": "extrude", "depth": 4,
+            "open": true, "thickness": 9, "profile": [[4, 0], [3, 3], [0, 4], [-3, 3], [-4, 0]] } ] }"##;
+        assert!(parse_ai_json(bad, false).unwrap_err().contains("too big"));
+        let no_open = bad.replace(r#""open": true, "#, "");
+        assert!(parse_ai_json(&no_open, false).unwrap_err().contains("open"));
+        let ok = bad.replace(r#""thickness": 9"#, r#""thickness": 0.5"#);
+        let model = parse_ai_json(&ok, false).unwrap();
+        assert_eq!(model.meshes.len(), 1);
+    }
 
     #[test]
     fn test_parts_and_pbr_palette() {

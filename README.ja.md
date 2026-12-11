@@ -49,7 +49,7 @@ maturin build --release # wheel を単体で作る
 ## 対応形状・診断・UV 投影
 
 * **箱プリミティブ（`cube`）**：`fill` / `dots` / `grid` / `legend` によるピクセル描画・JSON で書く模様テクスチャ `pattern`（`brick` レンガ / `tile` タイル / `plank` 板張り / `stripe` 縞 / `noise` ざらつき）・面に PNG/JPEG の画像を貼る `image`（看板・ポスター・ラベル。画像全体か `rect` で一部分。パスは JSON からの相対。長い辺は既定で 256 px まで、細かい文字には `max_px` で 1024 px まで）・自動 Box UV パッキング・`bevel`（角丸）対応。パレットの `metallic` / `roughness` / `emissive` は箱の GLB 材質にもそのまま入る
-* **ローポリ手続き形状 9 種**：`cylinder` / `cone`、`sphere`（楕円体）、`capsule`、`torus`、`lathe`（回転体）、`extrude`（平らな輪郭を押し出した立体：切妻屋根・階段・L 字の壁。輪郭に沿って一周する `pattern` も付けられる：瓦の屋根・板張りの丸いふたなど）、`tube`（曲線チューブ）、および `strand`（三日月／菱形断面の板リボン・毛束形状：`orient_center`・`widths`・`thickness`・`twist`・`subdiv` 対応）＋ `smooth: true | false`・`scale: [sx, sy, sz]`
+* **ローポリ手続き形状 9 種**：`cylinder` / `cone`、`sphere`（楕円体）、`capsule`、`torus`、`lathe`（回転体）、`extrude`（平らな輪郭を押し出した立体：切妻屋根・階段・L 字の壁。輪郭に沿って一周する `pattern` も付けられる：瓦の屋根・板張りの丸いふたなど。`open: true` と `thickness` で、開いた線に沿って曲がった板にできる：中が空いたふたなど）、`tube`（曲線チューブ）、および `strand`（三日月／菱形断面の板リボン・毛束形状：`orient_center`・`widths`・`thickness`・`twist`・`subdiv` 対応）＋ `smooth: true | false`・`scale: [sx, sy, sz]`
 * **作者とライセンス**：トップレベルの `author` / `license`（例 `"CC0-1.0"`）を GLB の `asset.copyright` に書き出す。アセットパックから 1 個だけ取り出されても、作者とライセンスが残る
 * **繰り返し配置**：`repeat` で部品を直線・格子・円・範囲内の散布（乱数の種・`min_gap`・`random_turn`）に並べる
 * **影つきの確認画像**：`render --lit` で太陽の光・落ち影・地面を付けて、完成形を判断できる（GLB は変わらない）
@@ -118,7 +118,8 @@ AI がすること：
 | コマンド | 用途 |
 |---|---|
 | `hakobench spec [--schema]` | AI 向けの圧縮仕様書（または JSON Schema）を出力 |
-| `hakobench build <in.json\|-> ...` | AI JSON から `.glb` / `.bbmodel` / 多視点 PNG / コマ送り PNG を生成 |
+| `hakobench build <in.json\|-> ...` | AI JSON から `.glb` / `.bbmodel` / 多視点 PNG / コマ送り PNG を生成（`--strict` は `lint` と同じ `--profile` / `--min-severity` で絞れる） |
+| `hakobench pack <folder> -o <out_folder> [--strict] [--min-severity ...] [--size 256] [--cols 4] [--lit]` | フォルダの JSON をまとめてビルドし、アセットパック用に GLB・ラベルなしの斜め上からの絵・一覧（作者・ライセンス・寸法 m・三角形数・GLB の大きさ・結果の `catalog.csv` / `.md` / `.json` と、全部の絵を並べた `catalog.png`）を書き出す |
 | `hakobench convert <in.bbmodel> -o <out.glb> [--preset pyxel]` | `.bbmodel` をヘッドレスで `.glb` へ変換 |
 | `hakobench render <in.json\|in.bbmodel> -o <out.png> [--views 4\|6\|ref] [--anim name] [--time sec] [--frames N] [--lit] [--outline auto\|on\|off] [--bones] [--size 512] [--preset pyxel]` | Zero-GPU CPU レンダラで多視点 PNG またはコマ送り PNG を生成 |
 | `hakobench inspect <in.json\|in.bbmodel> [--preset pyxel]` | 寸法・三角形数・ボーン数・アニメ一覧・Zero-Vision 視覚指標を出力 |

@@ -382,14 +382,24 @@ pub fn inspect_model(model: &Model, include_part_vis: bool) -> Value {
         .collect();
 
     let vis = analyze_visual(model, 128);
+    // Hidden in the rest pose; `shown_in_animation: true` = some animation brings it into
+    // view (lint does not warn about those).
+    let rest_hidden: Vec<&str> = vis
+        .parts
+        .iter()
+        .filter(|p| looks_hidden(p))
+        .map(|p| p.name.as_str())
+        .collect();
+    let shown_in_anim = parts_shown_in_animations(model, &rest_hidden);
     let hidden_parts: Vec<Value> = vis
         .parts
         .iter()
-        .filter(|p| p.total_solo_px >= 4 && p.total_px == 0)
+        .filter(|p| looks_hidden(p))
         .map(|p| {
             json!({
                 "name": p.name,
                 "occluder": p.overall_occluder,
+                "shown_in_animation": shown_in_anim.contains(p.name.as_str()),
             })
         })
         .collect();
@@ -1201,6 +1211,11 @@ mod tests {
             .collect();
         assert_eq!(hidden.len(), 1, "{hidden:?}");
         assert!(hidden[0].contains("'secret'"), "{hidden:?}");
+        let insp = inspect_model(&model, false);
+        let hp = insp["visual"]["hidden_parts"].as_array().unwrap();
+        let mark = |n: &str| hp.iter().find(|h| h["name"] == n).map(|h| h["shown_in_animation"].clone());
+        assert_eq!(mark("coins"), Some(json!(true)), "{hp:?}");
+        assert_eq!(mark("secret"), Some(json!(false)), "{hp:?}");
 
         // Without the animation the coins under the closed lid are reported.
         let still = src.replace(r#""rot": [[0, [0, 0, 0]], [1, [70, 0, 0]]]"#, r#""rot": [[0, [0, 0, 0]], [1, [0, 0, 0]]]"#);

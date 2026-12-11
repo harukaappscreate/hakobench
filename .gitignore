@@ -1,2 +1,5 @@
 /target
 .DS_Store
+/ci-out
+/node_modules
+/package-lock.json
