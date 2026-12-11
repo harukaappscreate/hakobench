@@ -391,6 +391,8 @@ pub fn parse_bbmodel(json_str: &str) -> Result<Model, String> {
         animations,
         expect_visible: ExpectVisible::default(),
         input_notes: Vec::new(),
+        author: None,
+        license: None,
     })
 }
 
@@ -1135,6 +1137,7 @@ fn convert_element(
         inflate: el.inflate.unwrap_or(0.0),
         faces,
         palette_key: None,
+        pbr: None,
     })
 }
 

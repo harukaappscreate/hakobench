@@ -22,7 +22,7 @@ pub struct PatternSpec {
     kind: Kind,
     colors: Vec<[u8; 4]>,
     cell: [f64; 2],
-    res: u32,
+    pub res: u32,
     seed: u64,
     horizontal: bool,
     amount: f64,

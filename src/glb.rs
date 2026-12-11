@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 
 use crate::codec::srgb8_to_linear;
 use crate::math::{euler_deg_zyx_to_quat, Quat};
-use crate::model::{eval_track_value, AnimChannel, AnimInterp, FaceDir, Model};
+use crate::model::{eval_track_value, AnimChannel, AnimInterp, FaceDir, MaterialSpec, Model};
 
 const GLB_MAGIC: u32 = 0x4654_6C67; // "glTF"
 const GLB_VERSION: u32 = 2;
@@ -200,6 +200,37 @@ pub(crate) fn face_is_translucent(model: &Model, face: &crate::model::Face) -> b
     })
 }
 
+/// glTF `emissiveFactor` for a palette color with a glow (same rule for meshes and cubes).
+fn emissive_factor(mat: &MaterialSpec) -> Option<[f32; 3]> {
+    if mat.emissive_strength > 0.0 && mat.emissive != [0, 0, 0] {
+        Some([
+            (srgb8_to_linear(mat.emissive[0]) * mat.emissive_strength).clamp(0.0, 1.0),
+            (srgb8_to_linear(mat.emissive[1]) * mat.emissive_strength).clamp(0.0, 1.0),
+            (srgb8_to_linear(mat.emissive[2]) * mat.emissive_strength).clamp(0.0, 1.0),
+        ])
+    } else {
+        None
+    }
+}
+
+/// Key that identifies one set of PBR settings (palette entries with equal settings share).
+fn pbr_key(mat: &MaterialSpec) -> String {
+    format!(
+        "{:.4}/{:.4}/{:?}/{:.4}",
+        mat.metallic, mat.roughness, mat.emissive, mat.emissive_strength
+    )
+}
+
+/// Text for glTF `asset.copyright`: "author, license" (either one alone when only one is set).
+pub fn copyright_text(model: &Model) -> Option<String> {
+    match (&model.author, &model.license) {
+        (Some(a), Some(l)) => Some(format!("{a}, {l}")),
+        (Some(a), None) => Some(a.clone()),
+        (None, Some(l)) => Some(l.clone()),
+        (None, None) => None,
+    }
+}
+
 pub fn export_glb(model: &Model) -> Result<Vec<u8>, String> {
     let mut bin = BinBuilder::new();
 
@@ -288,12 +319,7 @@ pub fn export_glb(model: &Model) -> Result<Vec<u8>, String> {
         if mat.color[3] < 255 {
             mjson["alphaMode"] = json!("BLEND");
         }
-        if mat.emissive_strength > 0.0 && mat.emissive != [0, 0, 0] {
-            let ef = [
-                (srgb8_to_linear(mat.emissive[0]) * mat.emissive_strength).clamp(0.0, 1.0),
-                (srgb8_to_linear(mat.emissive[1]) * mat.emissive_strength).clamp(0.0, 1.0),
-                (srgb8_to_linear(mat.emissive[2]) * mat.emissive_strength).clamp(0.0, 1.0),
-            ];
+        if let Some(ef) = emissive_factor(mat) {
             mjson["emissiveFactor"] = json!(ef);
         }
         materials.push(mjson);
@@ -334,6 +360,33 @@ pub fn export_glb(model: &Model) -> Result<Vec<u8>, String> {
             }
         }
     }
+
+    // Atlas materials that carry a part color's metallic / roughness / glow. A plain cube
+    // (and a patterned extrude) draws from the shared atlas texture; when its own color has
+    // PBR settings in the palette, it gets a copy of the atlas material with those settings.
+    let mut pbr_variant_of: BTreeMap<(usize, String), usize> = BTreeMap::new();
+    let mut atlas_pbr_material = |materials: &mut Vec<Value>, base_mat: usize, spec: &MaterialSpec| -> usize {
+        let key = (base_mat, pbr_key(spec));
+        if let Some(&mi) = pbr_variant_of.get(&key) {
+            return mi;
+        }
+        let mut mj = materials[base_mat].clone();
+        let base_name = mj
+            .get("name")
+            .and_then(|n| n.as_str())
+            .map(|n| n.to_string())
+            .unwrap_or_else(|| format!("atlas{base_mat}"));
+        mj["name"] = json!(format!("{base_name}_{}", spec.name));
+        mj["pbrMetallicRoughness"]["metallicFactor"] = json!(spec.metallic);
+        mj["pbrMetallicRoughness"]["roughnessFactor"] = json!(spec.roughness);
+        if let Some(ef) = emissive_factor(spec) {
+            mj["emissiveFactor"] = json!(ef);
+        }
+        let mi = materials.len();
+        materials.push(mj);
+        pbr_variant_of.insert(key, mi);
+        mi
+    };
 
     // 2. Meshes: Box-UV cubes + Procedural low-poly MeshParts
     let mut meshes: Vec<Value> = Vec::new();
@@ -392,13 +445,16 @@ pub fn export_glb(model: &Model) -> Result<Vec<u8>, String> {
             let uv_acc = bin.push_f32_vec2(&uvs, Some(TARGET_ARRAY_BUFFER));
             let idx_acc = bin.push_u16_scalar(&indices, Some(TARGET_ELEMENT_ARRAY_BUFFER));
 
-            let mat_idx = if has_fallback_cube_mat {
+            let mut mat_idx = if has_fallback_cube_mat {
                 0
             } else if translucent {
                 blend_mat_of_tex[&tex_idx]
             } else {
                 tex_idx
             };
+            if let (false, Some(spec)) = (has_fallback_cube_mat, cube.pbr.as_ref()) {
+                mat_idx = atlas_pbr_material(&mut materials, mat_idx, spec);
+            }
             primitives.push(json!({
                 "mode": 4,
                 "attributes": {
@@ -430,6 +486,10 @@ pub fn export_glb(model: &Model) -> Result<Vec<u8>, String> {
         if let (Some(uvs), Some(tex_idx)) = (&mp.uvs, mp.texture) {
             if uvs.len() == mp.positions.len() && tex_idx < model.textures.len() {
                 let uv_acc = bin.push_f32_vec2(uvs, Some(TARGET_ARRAY_BUFFER));
+                let mut mat_idx = tex_idx;
+                if let Some(spec) = model.materials.get(mp.material).filter(|m| m.has_pbr()) {
+                    mat_idx = atlas_pbr_material(&mut materials, tex_idx, spec);
+                }
                 meshes.push(json!({
                     "primitives": [{
                         "mode": 4,
@@ -439,7 +499,7 @@ pub fn export_glb(model: &Model) -> Result<Vec<u8>, String> {
                             "TEXCOORD_0": uv_acc,
                         },
                         "indices": idx_acc,
-                        "material": tex_idx,
+                        "material": mat_idx,
                     }]
                 }));
                 mesh_part_to_gltf_mesh.push(mesh_idx);
@@ -629,6 +689,37 @@ pub fn export_glb(model: &Model) -> Result<Vec<u8>, String> {
         bin.buf.push(0);
     }
 
+    // Drop materials no primitive uses (the plain atlas material when every cube carries
+    // its own PBR copy, or a palette color only used by a patterned extrude).
+    let mut used = vec![false; materials.len()];
+    for m in &meshes {
+        for pr in m["primitives"].as_array().into_iter().flatten() {
+            if let Some(mi) = pr["material"].as_u64() {
+                used[mi as usize] = true;
+            }
+        }
+    }
+    if used.iter().any(|u| !u) && used.iter().any(|u| *u) {
+        let mut remap = vec![0usize; materials.len()];
+        let mut kept = Vec::with_capacity(materials.len());
+        for (i, m) in materials.into_iter().enumerate() {
+            if used[i] {
+                remap[i] = kept.len();
+                kept.push(m);
+            }
+        }
+        materials = kept;
+        for m in meshes.iter_mut() {
+            if let Some(prims) = m["primitives"].as_array_mut() {
+                for pr in prims {
+                    if let Some(mi) = pr["material"].as_u64() {
+                        pr["material"] = json!(remap[mi as usize]);
+                    }
+                }
+            }
+        }
+    }
+
     let mut gltf = json!({
         "asset": {
             "version": "2.0",
@@ -648,6 +739,17 @@ pub fn export_glb(model: &Model) -> Result<Vec<u8>, String> {
         "bufferViews": bin.buffer_views,
         "accessors": bin.accessors,
     });
+    if let Some(c) = copyright_text(model) {
+        gltf["asset"]["copyright"] = json!(c);
+        let mut extras = serde_json::Map::new();
+        if let Some(ref a) = model.author {
+            extras.insert("author".to_string(), json!(a));
+        }
+        if let Some(ref l) = model.license {
+            extras.insert("license".to_string(), json!(l));
+        }
+        gltf["asset"]["extras"] = Value::Object(extras);
+    }
 
     if !textures.is_empty() {
         gltf["textures"] = json!(textures);
@@ -763,5 +865,74 @@ mod tests {
         assert_eq!(gltf["meshes"].as_array().unwrap().len(), 2);
         assert_eq!(gltf["materials"].as_array().unwrap().len(), 2);
         assert!(gltf["materials"][1]["emissiveFactor"].is_array());
+    }
+
+    fn glb_json(glb: &[u8]) -> Value {
+        let json_len = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+        serde_json::from_slice(&glb[20..20 + json_len]).unwrap()
+    }
+
+    fn node_material<'a>(gltf: &'a Value, name: &str) -> &'a Value {
+        let node = gltf["nodes"].as_array().unwrap().iter().find(|n| n["name"] == name).unwrap();
+        let mesh = &gltf["meshes"][node["mesh"].as_u64().unwrap() as usize];
+        let mi = mesh["primitives"][0]["material"].as_u64().unwrap() as usize;
+        &gltf["materials"][mi]
+    }
+
+    #[test]
+    fn test_plain_cubes_keep_palette_pbr() {
+        let src = r##"{
+            "name": "pbr_boxes",
+            "palette": {
+                "iron": { "color": "#55585e", "metallic": 0.9, "roughness": 0.3 },
+                "glow": { "color": "#ffe08a", "emissive": "#ffe08a" },
+                "wood": "#8a5a32"
+            },
+            "parts": [
+                { "name": "band", "from": [0, 0, 0], "size": [4, 2, 4], "color": "iron" },
+                { "name": "band2", "from": [6, 0, 0], "size": [4, 2, 4], "color": "iron",
+                  "pattern": { "type": "stripe", "colors": ["iron", "wood"] } },
+                { "name": "lamp", "from": [12, 0, 0], "size": [2, 2, 2], "color": "glow" },
+                { "name": "plank", "from": [16, 0, 0], "size": [4, 2, 4], "color": "wood" }
+            ]
+        }"##;
+        let gltf = glb_json(&export_glb(&parse_ai_json(src, false).unwrap()).unwrap());
+        for name in ["band", "band2"] {
+            let m = node_material(&gltf, name);
+            assert!(m["pbrMetallicRoughness"]["metallicFactor"].as_f64().unwrap() > 0.8, "{name}: {m}");
+            assert!(m["pbrMetallicRoughness"]["baseColorTexture"].is_object());
+        }
+        assert!(node_material(&gltf, "lamp")["emissiveFactor"].is_array());
+        let plain = node_material(&gltf, "plank");
+        assert_eq!(plain["pbrMetallicRoughness"]["metallicFactor"].as_f64(), Some(0.0));
+        assert_eq!(plain["pbrMetallicRoughness"]["roughnessFactor"].as_f64(), Some(1.0));
+        // iron cubes share one material copy; no material is left unused.
+        assert_eq!(gltf["materials"].as_array().unwrap().len(), 3);
+        assert!(gltf["asset"].get("copyright").is_none());
+    }
+
+    #[test]
+    fn test_extrude_pattern_and_copyright() {
+        let src = r##"{
+            "name": "lid", "author": "haruka_apps", "license": "CC0-1.0",
+            "palette": { "seam": "#4a3020", "wood": "#8a5a32", "wood2": "#7a4e2b" },
+            "parts": [
+                { "name": "lid", "shape": "extrude", "axis": "x", "pos": [0, 0, 0], "depth": 16, "color": "wood",
+                  "profile": [[-5, 0], [5, 0], [5, 1], [3.5, 3.5], [0, 5], [-3.5, 3.5], [-5, 1]],
+                  "pattern": { "type": "plank", "colors": ["seam", "wood", "wood2"] }, "mirror_x": "lid2" }
+            ]
+        }"##;
+        let model = parse_ai_json(src, false).unwrap();
+        assert!(model.input_notes.iter().all(|n| n.code != "faces_ignored"), "{:?}", model.input_notes);
+        for mp in &model.meshes {
+            let uvs = mp.uvs.as_ref().expect("patterned extrude has UVs");
+            assert_eq!(uvs.len(), mp.positions.len());
+            assert_eq!(mp.texture, Some(0));
+            assert!(uvs.iter().all(|uv| (0.0..=1.0).contains(&uv[0]) && (0.0..=1.0).contains(&uv[1])));
+        }
+        let gltf = glb_json(&export_glb(&model).unwrap());
+        assert_eq!(gltf["asset"]["copyright"], "haruka_apps, CC0-1.0");
+        assert_eq!(gltf["asset"]["extras"]["license"], "CC0-1.0");
+        assert!(node_material(&gltf, "lid")["pbrMetallicRoughness"]["baseColorTexture"].is_object());
     }
 }

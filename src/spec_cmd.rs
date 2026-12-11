@@ -10,6 +10,7 @@ Axes: +X left(east), -X right(west), +Y up, -Y down, -Z front(north), +Z back(so
 JSON Input Schema:
 {
   "name": "model_name",
+  "author": "your name", "license": "CC0-1.0",
   "palette": {
     "mat": "#5b6c8f",
     "gold": { "color": "#e9c35b", "metallic": 0.9, "roughness": 0.25 },
@@ -42,6 +43,8 @@ Keys (positions and sizes in units; angles in degrees):
 - see-through: a color with alpha (`#rrggbbaa`, e.g. glass `#aaddff55`) is exported as glTF `BLEND` and does not hide parts behind it in `lint` (`render`/`sprite` previews draw it opaque).
 - scale: always 16 units = 1 m; the GLB is written in meters (glTF's unit). There is no scale key.
 - unknown keys: `lint` warns `unknown_key` for keys hakobench does not read (typos would otherwise be ignored silently); start a key with `_` to keep a comment.
+- author / license (top level, optional): written to the GLB `asset.copyright` as "author, license" (and `asset.extras`), so a model taken out of a pack still says who made it and how it may be used.
+- palette PBR: `metallic`, `roughness` and `emissive` work on every shape, plain cubes included (a cube's texture keeps the part color's settings). A color used only inside paint (`dots`, `grid`, a `pattern` color) keeps just its color; `lint` warns `paint_pbr_lost` - make that bit its own part.
 - ground: y = 0 is the floor. `lint` counts parts resting on it as connected and warns `below_ground` if anything is lower. Big scenes: when faces would overflow a 1024 px atlas, unpainted faces share one small swatch per color, identical painted faces share space, and the atlas may grow to 4096 px automatically.
 - animation: `length` (sec), `loop`: `loop` | `hold` | `once` (default), `interp`: `linear` (default) | `step` | `catmullrom` (also per track), `snapping` (fps, default 24); each track has optional `pos` / `rot` / `scale` lists of `[time, [x,y,z]]`.
 
@@ -52,7 +55,7 @@ Shapes (`parts` or `cubes`):
 - capsule: `r`, `h`, `seg`, `rings`.
 - torus: `r_major`, `r_minor`, `seg`, `tube_seg`.
 - lathe: `profile: [[r,y],...]`, `seg`.
-- extrude: flat outline made solid; `profile: [[a,b],...]` (must not cross itself), `depth`, `axis`: `z` (default; outline in x/y, e.g. a gable or stairs seen from the side) | `x` (outline in z/y) | `y` (outline in x/z = floor plan, walls go up). Runs from `pos` for `depth` along +axis.
+- extrude: flat outline made solid; `profile: [[a,b],...]` (must not cross itself), `depth`, `axis`: `z` (default; outline in x/y, e.g. a gable or stairs seen from the side) | `x` (outline in z/y) | `y` (outline in x/z = floor plan, walls go up). Runs from `pos` for `depth` along +axis. Takes `pattern` (not `faces`/`image`): both end caps share one paint and the sides get one strip running around the outline, so the pattern continues from side to side; rows follow the extrude direction for axis x/z (roof tiles, lid planks) and go around the walls for axis y (bricks).
 - tube: `points: [[x,y,z],...]`, `r` or `radii:[...]`, `seg`, `caps`.
 - strand: flat crescent/diamond ribbon/hair lock; `points: [[x,y,z],...]`, `widths`/`w`, optional `thickness`/`t`, `twist`, `orient_center: [cx,cy,cz]`, `cross: crescent|diamond`, `subdiv: 1..4`, `caps`.
 Shape picks: gable/sloped roofs, stairs, L-shaped walls, signs with a shape = `extrude`; pots, poles, domes, round towers = `lathe`; pipes, bent rails, cables, handrails = `tube` (points follow the curve); cloth strips, banners, hair = `strand`.
@@ -60,7 +63,7 @@ Limits: `seg` <= 256, `rings` <= 128, `tube_seg` <= 128, 200k triangles per part
 Options: `smooth: true|false`, `scale: [sx,sy,sz]`, `anchor: {above|below|front|back|left|right, gap, offset}`, `mirror_x: "copy_name"`.
 - `mirror_x` goes on ONE fully defined part and ALSO makes its X-mirrored copy named "copy_name" (e.g. on `eye_r`: `"mirror_x": "eye_l"`, and write no `eye_l` entry). It never copies from another part. In a group whose pivot x is not 0, the value names the mirrored group (made if missing) and the copy is named `copy_name_box` / `copy_name_mesh`.
 - `repeat` (any part, not with `anchor`; max 1000 copies; copies are named `name`, `name_2`, `name_3`, ...): line `{ "count": 5, "step": [dx,dy,dz] }`; grid `{ "grid": [nx,nz] or [nx,ny,nz], "step": [dx,dy,dz] }`; circle `{ "circle": 8, "center": [x,y,z], "arc": 360 }` (copies turn around the vertical axis through `center`); scatter `{ "scatter": 20, "area": [[x0,z0],[x1,z1]], "seed": 1, "min_gap": 4, "random_turn": true, "origin": [x,y,z] }` (`origin` = the point of the object moved onto each random spot). For an object made of several parts (pole + lamp), give every part the same `repeat`.
-- `pattern` (plain cubes): texture written in JSON, on the part (all faces) or inside one face (`"faces": { "up": { "pattern": {...} } }`); a face with `grid`/`dots`/`image` keeps its own paint. `{ "type": "brick" | "tile" | "plank" | "stripe" | "noise", "colors": [lines-or-base, fill, more fills...], "cell": [w,h] units (brick 4x2, tile 4x4, plank 16x2, stripe width 2), "res": 1..8 px per unit (default 2), "seed": 1, "dir": "vertical" | "horizontal" (stripe), "amount": 0..1 (noise speckles) }`. brick/tile/plank: first color = mortar/grout/seams, the rest vary per brick/tile/board.
+- `pattern` (plain cubes and `extrude`): texture written in JSON, on the part (all faces) or inside one face (`"faces": { "up": { "pattern": {...} } }`); a face with `grid`/`dots`/`image` keeps its own paint. `{ "type": "brick" | "tile" | "plank" | "stripe" | "noise", "colors": [lines-or-base, fill, more fills...], "cell": [w,h] units (brick 4x2, tile 4x4, plank 16x2, stripe width 2), "res": 1..8 px per unit (default 2), "seed": 1, "dir": "vertical" | "horizontal" (stripe), "amount": 0..1 (noise speckles) }`. brick/tile/plank: first color = mortar/grout/seams, the rest vary per brick/tile/board.
 - `image` (plain cubes): a PNG/JPEG file painted on a face, for signs, posters, labels, dirt: `"faces": { "north": { "image": "tex/sign.png" } }`, or a part of one picture `{ "file": "tex/posters.png", "rect": [x, y, w, h] }` (image pixels, from the top left). On the part (`"image": "crate.png"`) it covers every face. Paths are relative to the JSON file's folder; a missing file or a rect outside the picture is an error. The picture is stretched over the whole face, top of the picture = top of the face as described in "face paint direction"; transparent pixels show the face's `fill` (default: the part color). Longer side scaled down to at most 256 px; for fine text on big signs add `"max_px": 512` (16..1024, never scaled up; bigger pictures make the texture atlas bigger). One paint per face: `image`, `pattern`, or `grid`/`dots` (two of them on one face is an error); a face entry beats the part's `image`/`pattern`; a part cannot have both `image` and `pattern`.
 
 Zero-Vision Diagnostics:
@@ -146,6 +149,8 @@ pub fn json_schema() -> Value {
         "type": "object",
         "properties": {
             "name": { "type": "string" },
+            "author": { "type": "string", "description": "who made the model; GLB asset.copyright" },
+            "license": { "type": "string", "description": "license such as CC0-1.0; GLB asset.copyright" },
             "palette": {
                 "type": "object",
                 "additionalProperties": {

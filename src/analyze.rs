@@ -1101,6 +1101,30 @@ mod tests {
     }
 
     #[test]
+    fn test_paint_pbr_lost_is_reported() {
+        let src = r##"{ "name": "chest", "palette": { "wood": "#8a5a32",
+              "gold": { "color": "#e9c35b", "metallic": 0.9 }, "glow": { "color": "#ffe08a", "emissive": "#ffe08a" } },
+            "parts": [
+              { "name": "lock", "from": [0, 0, 0], "size": [4, 4, 1], "color": "gold",
+                "faces": { "north": { "fill": "gold", "dots": [[1, 1, "glow"]] } } },
+              { "name": "lid", "from": [0, 4, 0], "size": [4, 1, 4], "color": "wood",
+                "pattern": { "type": "stripe", "colors": ["wood", "gold"] } },
+              { "name": "body", "from": [0, 5, 0], "size": [4, 1, 4], "color": "gold",
+                "faces": { "up": "gold" } }
+            ] }"##;
+        let report = lint_model(&parse_ai_json(src, false).unwrap(), false);
+        let msgs: Vec<&str> = report
+            .warnings
+            .iter()
+            .filter(|w| w.code == "paint_pbr_lost")
+            .map(|w| w.message.as_str())
+            .collect();
+        assert_eq!(msgs.len(), 2, "{msgs:?}");
+        assert!(msgs[0].contains("'lock'") && msgs[0].contains("'glow'") && !msgs[0].contains("'gold'"));
+        assert!(msgs[1].contains("'lid'") && msgs[1].contains("'gold'"));
+    }
+
+    #[test]
     fn test_faces_on_beveled_cube_are_reported() {
         let src = r##"{ "name": "sign", "palette": { "w": "#ffffff", "r": "#ff0000" },
             "parts": [

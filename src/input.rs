@@ -25,6 +25,10 @@ use crate::uv_pack::{pack_and_render_atlas, FacePaint};
 #[serde(default)]
 struct AiModelInput {
     name: String,
+    /// Who made the model; written to the GLB `asset.copyright`.
+    author: Option<String>,
+    /// License name such as "CC0-1.0"; written to the GLB `asset.copyright`.
+    license: Option<String>,
     palette: HashMap<String, Value>,
     groups: Vec<AiGroup>,
     cubes: Vec<AiPart>,
@@ -146,6 +150,7 @@ struct PendingCube {
     inflate: f64,
     face_paints: [Option<FacePaint>; 6],
     palette_key: Option<String>,
+    pbr: Option<MaterialSpec>,
 }
 
 struct PendingMesh {
@@ -158,6 +163,19 @@ struct PendingMesh {
     positions: Vec<[f32; 3]>,
     normals: Vec<[f32; 3]>,
     indices: Vec<u32>,
+    /// Patterned extrude: where each vertex lands in its pattern paint.
+    paint_uv: Option<MeshPaintUv>,
+}
+
+/// Pattern paints of a patterned `extrude` (one for both end caps, one strip around the sides)
+/// and, per vertex, which paint it uses and its spot there in units from the paint's top left.
+#[derive(Clone)]
+struct MeshPaintUv {
+    paints: [FacePaint; 2],
+    /// pixels per unit of the pattern
+    res: f64,
+    /// per vertex: (paint 0 = caps / 1 = sides, u units, v units)
+    corners: Vec<(u8, f64, f64)>,
 }
 
 /// Parses an AI declarative JSON string into a `Model` (cubes + procedural meshes + atlas).
@@ -258,7 +276,8 @@ pub fn parse_ai_json_in(
 
         let shape = rc.shape.as_deref().unwrap_or("cube");
         let color_ref = rc.material.as_deref().or(rc.color.as_deref());
-        if (!rc.faces.is_empty() || rc.pattern.is_some() || rc.image.is_some())
+        let extrude_pattern = shape == "extrude" && rc.pattern.is_some();
+        if (!rc.faces.is_empty() || (rc.pattern.is_some() && !extrude_pattern) || rc.image.is_some())
             && !(shape == "cube" && rc.bevel <= 1e-5)
         {
             let reason = if shape == "cube" {
@@ -269,16 +288,17 @@ pub fn parse_ai_json_in(
             input_notes.push(InputNote {
                 code: "faces_ignored".to_string(),
                 message: format!(
-                    "{} on '{}' {} ignored because {reason}; only plain cubes (bevel: 0) can be painted",
+                    "{} on '{}' {} ignored because {reason}; only plain cubes (bevel: 0) can be painted{}",
                     if !rc.faces.is_empty() {
                         "faces"
-                    } else if rc.pattern.is_some() {
+                    } else if rc.pattern.is_some() && !extrude_pattern {
                         "pattern"
                     } else {
                         "image"
                     },
                     rc.name,
-                    if rc.faces.is_empty() { "is" } else { "are" }
+                    if rc.faces.is_empty() { "is" } else { "are" },
+                    if shape == "extrude" { " (an extrude takes only 'pattern')" } else { "" }
                 ),
                 hint: format!(
                     "set bevel: 0 on '{}', or paint a thin plain cube placed on its surface",
@@ -297,12 +317,15 @@ pub fn parse_ai_json_in(
                 (from[1] + to[1]) * 0.5,
                 (from[2] + to[2]) * 0.5,
             ]);
-            let default_color = match color_ref {
-                Some(c) => resolve_material_spec(c, &palette_mats, preset_pyxel)?.color,
-                None => [204, 204, 204, 255],
+            let part_spec = match color_ref {
+                Some(c) => Some(resolve_material_spec(c, &palette_mats, preset_pyxel)?),
+                None => None,
             };
+            let default_color = part_spec.as_ref().map(|m| m.color).unwrap_or([204, 204, 204, 255]);
+            let cube_pbr = part_spec.filter(|m| m.has_pbr());
             let face_paints =
                 resolve_cube_faces(rc, from, to, default_color, &palette_mats, preset_pyxel, &img_ctx)?;
+            paint_pbr_notes(rc, cube_pbr.as_ref(), &palette_mats, &mut input_notes);
             let cube_palette_key = color_ref
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty());
@@ -317,6 +340,7 @@ pub fn parse_ai_json_in(
                 inflate: rc.inflate,
                 face_paints,
                 palette_key: cube_palette_key.clone(),
+                pbr: cube_pbr.clone(),
             });
 
             if let Some(ref mirror_name) = rc.mirror_x {
@@ -349,6 +373,7 @@ pub fn parse_ai_json_in(
                     inflate: rc.inflate,
                     face_paints: m_paints,
                     palette_key: cube_palette_key,
+                    pbr: cube_pbr,
                 });
             }
         } else {
@@ -408,7 +433,22 @@ pub fn parse_ai_json_in(
                 &mut materials,
                 &mut mat_cache,
             )?;
-            let (positions, normals, indices) = finalize_mesh(&raw_mesh, origin, smooth);
+            let (positions, normals, indices, paint_uv) = if extrude_pattern {
+                let resolve = |c: &str| resolve_material_spec(c, &palette_mats, preset_pyxel).map(|m| m.color);
+                let spec = parse_pattern(&rc.name, rc.pattern.as_ref().unwrap(), &resolve)?;
+                let part_pbr = resolve_material_spec(color_ref.unwrap_or("#cccccc"), &palette_mats, preset_pyxel)?;
+                paint_pbr_notes(rc, Some(&part_pbr).filter(|m| m.has_pbr()), &palette_mats, &mut input_notes);
+                let axis = match rc.axis.as_deref() {
+                    Some("x") => 'x',
+                    Some("y") => 'y',
+                    _ => 'z',
+                };
+                let (pos, nrm, idx, uv) = extrude_paint_layout(&rc.name, &raw_mesh, origin, smooth, axis, &spec)?;
+                (pos, nrm, idx, Some(uv))
+            } else {
+                let (pos, nrm, idx) = finalize_mesh(&raw_mesh, origin, smooth);
+                (pos, nrm, idx, None)
+            };
 
             pending_meshes.push(PendingMesh {
                 name: rc.name.clone(),
@@ -420,6 +460,7 @@ pub fn parse_ai_json_in(
                 positions,
                 normals,
                 indices,
+                paint_uv,
             });
 
             if let Some(ref mirror_name) = rc.mirror_x {
@@ -435,6 +476,7 @@ pub fn parse_ai_json_in(
                 let last_m = pending_meshes.last().unwrap();
                 let (m_pos, m_nrm, m_idx) =
                     mirror_mesh_x(&last_m.positions, &last_m.normals, &last_m.indices);
+                let m_paint_uv = last_m.paint_uv.clone();
                 let m_bmin = [-bmax[0], bmin[1], bmin[2]];
                 let m_bmax = [-bmin[0], bmax[1], bmax[2]];
                 let m_name = if rc.group.as_deref() == mirror_group_name.as_deref() {
@@ -454,6 +496,7 @@ pub fn parse_ai_json_in(
                     positions: m_pos,
                     normals: m_nrm,
                     indices: m_idx,
+                    paint_uv: m_paint_uv,
                 });
             }
         }
@@ -464,7 +507,10 @@ pub fn parse_ai_json_in(
     let mut cubes: Vec<Cube> = Vec::with_capacity(pending_cubes.len());
     let mut resolution = [16u32, 16u32];
 
-    if !pending_cubes.is_empty() {
+    let has_mesh_paints = pending_meshes.iter().any(|m| m.paint_uv.is_some());
+    let mut mesh_paint_rects: Vec<Option<[crate::uv_pack::PackedRect; 2]>> = vec![None; pending_meshes.len()];
+    let mut atlas_size = (1.0f64, 1.0f64);
+    if !pending_cubes.is_empty() || has_mesh_paints {
         let mut flat_paints: Vec<FacePaint> = Vec::new();
         let mut paint_map: Vec<[Option<usize>; 6]> = Vec::with_capacity(pending_cubes.len());
         for pc in &pending_cubes {
@@ -478,9 +524,27 @@ pub fn parse_ai_json_in(
             paint_map.push(indices);
         }
 
+        let mut mesh_paint_idx: Vec<Option<usize>> = Vec::with_capacity(pending_meshes.len());
+        for pm in &pending_meshes {
+            match pm.paint_uv {
+                Some(ref uv) => {
+                    mesh_paint_idx.push(Some(flat_paints.len()));
+                    flat_paints.push(uv.paints[0].clone());
+                    flat_paints.push(uv.paints[1].clone());
+                }
+                None => mesh_paint_idx.push(None),
+            }
+        }
+
         let (atlas_tex, packed_rects) = pack_and_render_atlas(&flat_paints, preset_pyxel)?;
         resolution = [atlas_tex.width, atlas_tex.height];
+        atlas_size = (atlas_tex.uv_width, atlas_tex.uv_height);
         textures.push(atlas_tex);
+        for (mi, pi) in mesh_paint_idx.into_iter().enumerate() {
+            if let Some(pi) = pi {
+                mesh_paint_rects[mi] = Some([packed_rects[pi], packed_rects[pi + 1]]);
+            }
+        }
 
         for (ci, pc) in pending_cubes.into_iter().enumerate() {
             let mut faces: [Option<Face>; 6] = [None; 6];
@@ -510,24 +574,47 @@ pub fn parse_ai_json_in(
                 inflate: pc.inflate,
                 faces,
                 palette_key: pc.palette_key,
+                pbr: pc.pbr,
             });
         }
     }
 
     let meshes: Vec<MeshPart> = pending_meshes
         .into_iter()
-        .map(|pm| MeshPart {
-            name: pm.name,
-            parent_group: pm.group_name.as_ref().map(|g| group_name_to_idx[g]),
-            origin: pm.origin,
-            rotation: pm.rot,
-            material: pm.material,
-            smooth: pm.smooth,
-            positions: pm.positions,
-            normals: pm.normals,
-            indices: pm.indices,
-            uvs: None,
-            texture: None,
+        .enumerate()
+        .map(|(mi, pm)| {
+            let (uvs, texture) = match (&pm.paint_uv, mesh_paint_rects[mi]) {
+                (Some(puv), Some(rects)) => {
+                    let uvs = puv
+                        .corners
+                        .iter()
+                        .map(|&(which, u, v)| {
+                            let (r, p) = (rects[which as usize], &puv.paints[which as usize]);
+                            let sx = r.w as f64 / p.width.max(1) as f64;
+                            let sy = r.h as f64 / p.height.max(1) as f64;
+                            [
+                                ((r.x as f64 + u * puv.res * sx) / atlas_size.0) as f32,
+                                ((r.y as f64 + v * puv.res * sy) / atlas_size.1) as f32,
+                            ]
+                        })
+                        .collect();
+                    (Some(uvs), Some(0usize))
+                }
+                _ => (None, None),
+            };
+            MeshPart {
+                name: pm.name,
+                parent_group: pm.group_name.as_ref().map(|g| group_name_to_idx[g]),
+                origin: pm.origin,
+                rotation: pm.rot,
+                material: pm.material,
+                smooth: pm.smooth,
+                positions: pm.positions,
+                normals: pm.normals,
+                indices: pm.indices,
+                uvs,
+                texture,
+            }
         })
         .collect();
 
@@ -608,7 +695,14 @@ pub fn parse_ai_json_in(
         animations,
         expect_visible,
         input_notes,
+        author: clean_meta(raw.author),
+        license: clean_meta(raw.license),
     })
+}
+
+/// Trims an `author`/`license` value; empty strings count as not given.
+fn clean_meta(v: Option<String>) -> Option<String> {
+    v.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
 /// Keys of a serde struct, taken from its serialized default value.
@@ -774,6 +868,183 @@ fn parse_string_array(arr: &[Value], field: &str) -> Result<Vec<String>, String>
         out.push(s.to_string());
     }
     Ok(out)
+}
+
+/// Palette keys a part paints with (face fills, dots, grid legends, pattern colors).
+fn paint_color_keys(rc: &AiPart) -> Vec<String> {
+    fn pattern_keys(v: &Value, out: &mut Vec<String>) {
+        if let Some(cs) = v.get("colors").and_then(|c| c.as_array()) {
+            out.extend(cs.iter().filter_map(|c| c.as_str()).map(|c| c.trim().to_string()));
+        }
+    }
+    let mut out = Vec::new();
+    if let Some(ref p) = rc.pattern {
+        pattern_keys(p, &mut out);
+    }
+    for v in rc.faces.values() {
+        match v {
+            Value::String(k) => out.push(k.trim().to_string()),
+            Value::Object(o) => {
+                if let Some(f) = o.get("fill").and_then(|f| f.as_str()) {
+                    out.push(f.trim().to_string());
+                }
+                if let Some(ds) = o.get("dots").and_then(|d| d.as_array()) {
+                    for d in ds {
+                        if let Some(k) = d.get(2).and_then(|k| k.as_str()) {
+                            out.push(k.trim().to_string());
+                        }
+                    }
+                }
+                if let Some(lg) = o.get("legend").and_then(|l| l.as_object()) {
+                    out.extend(lg.values().filter_map(|k| k.as_str()).map(|k| k.trim().to_string()));
+                }
+                if let Some(p) = o.get("pattern") {
+                    pattern_keys(p, &mut out);
+                }
+            }
+            _ => {}
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+fn same_pbr(a: &MaterialSpec, b: &MaterialSpec) -> bool {
+    (a.metallic - b.metallic).abs() < 1e-4
+        && (a.roughness - b.roughness).abs() < 1e-4
+        && a.emissive == b.emissive
+        && (a.emissive_strength - b.emissive_strength).abs() < 1e-4
+}
+
+/// Warns `paint_pbr_lost` when a painted bit (dots, grid, pattern) uses a palette color whose
+/// metallic / roughness / glow differs from the part color: the texture keeps only its color.
+fn paint_pbr_notes(
+    rc: &AiPart,
+    part_pbr: Option<&MaterialSpec>,
+    palette: &HashMap<String, MaterialSpec>,
+    notes: &mut Vec<InputNote>,
+) {
+    let lost: Vec<String> = paint_color_keys(rc)
+        .into_iter()
+        .filter(|k| {
+            palette.get(k).is_some_and(|m| {
+                m.has_pbr() && !part_pbr.is_some_and(|p| same_pbr(p, m))
+            })
+        })
+        .collect();
+    if lost.is_empty() {
+        return;
+    }
+    notes.push(InputNote {
+        code: "paint_pbr_lost".to_string(),
+        message: format!(
+            "'{}' paints with {} but a painted texture keeps only the color: metallic, roughness and glow come from the part color ({})",
+            rc.name,
+            lost.iter().map(|k| format!("'{k}'")).collect::<Vec<_>>().join(", "),
+            rc.material.as_deref().or(rc.color.as_deref()).unwrap_or("none")
+        ),
+        hint: format!(
+            "make the metal or glowing bit its own part with color '{}' (for example a thin plain cube on the surface)",
+            lost[0]
+        ),
+    });
+}
+
+/// Lays a pattern on a patterned `extrude`: both end caps share one paint (the outline's
+/// bounding box), and the sides share one strip that runs around the outline, so the pattern
+/// continues from side to side. Rows follow the extrude direction for axis x/z (roof tiles,
+/// lid planks) and go around the walls for axis y (bricks on a floor-plan wall).
+/// Returns flat-shaded vertices (or the smooth normals when `smooth`), indices and paint UVs.
+#[allow(clippy::type_complexity)]
+fn extrude_paint_layout(
+    owner: &str,
+    raw: &RawMesh,
+    origin: [f64; 3],
+    smooth: bool,
+    axis: char,
+    spec: &crate::pattern::PatternSpec,
+) -> Result<(Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<u32>, MeshPaintUv), String> {
+    // gen_extrude: verts = ring at t=0 (n) + ring at t=depth (n); tris = cap pairs, then 2 per side.
+    let n = raw.verts.len() / 2;
+    let side_start = raw.tris.len().saturating_sub(2 * n);
+    let (ai, pa, pb) = match axis {
+        'x' => (0usize, 2usize, 1usize),
+        'y' => (1, 0, 2),
+        _ => (2, 0, 1),
+    };
+    let ab = |v: &[f64; 3]| (v[pa], v[pb]);
+    let (mut amin, mut amax, mut bmin, mut bmax) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
+    let (mut tmin, mut tmax) = (f64::MAX, f64::MIN);
+    for v in &raw.verts {
+        let (a, b) = ab(v);
+        amin = amin.min(a);
+        amax = amax.max(a);
+        bmin = bmin.min(b);
+        bmax = bmax.max(b);
+        tmin = tmin.min(v[ai]);
+        tmax = tmax.max(v[ai]);
+    }
+    // Arc length around the outline (ring 0), per ring vertex.
+    let mut s_at = vec![0.0f64; n + 1];
+    for i in 0..n {
+        let (p, q) = (raw.verts[i], raw.verts[(i + 1) % n]);
+        let (pa_, pb_) = ab(&p);
+        let (qa, qb) = ab(&q);
+        s_at[i + 1] = s_at[i] + ((qa - pa_).powi(2) + (qb - pb_).powi(2)).sqrt();
+    }
+    let perim = s_at[n];
+    let depth = tmax - tmin;
+    let units = |x: f64| x.ceil().max(1.0) as u32;
+    let cap = render_pattern(owner, spec, units(amax - amin), units(bmax - bmin), 11)?;
+    let strip = if axis == 'y' {
+        render_pattern(owner, spec, units(perim), units(depth), 12)?
+    } else {
+        render_pattern(owner, spec, units(depth), units(perim), 12)?
+    };
+
+    let (flat_pos, flat_nrm, _) = finalize_mesh(raw, origin, false);
+    let smooth_nrm = if smooth { Some(finalize_mesh(raw, origin, true).1) } else { None };
+    let mut nrm = Vec::with_capacity(flat_nrm.len());
+    let mut corners = Vec::with_capacity(flat_pos.len());
+    for (k, tri) in raw.tris.iter().enumerate() {
+        let side = if k >= side_start { Some((k - side_start) / 2) } else { None };
+        for (c, &vi) in tri.iter().enumerate() {
+            let v = raw.verts[vi as usize];
+            nrm.push(match smooth_nrm {
+                Some(ref sn) => sn[vi as usize],
+                None => flat_nrm[k * 3 + c],
+            });
+            match side {
+                None => {
+                    let (a, b) = ab(&v);
+                    let vv = if axis == 'y' { b - bmin } else { bmax - b };
+                    corners.push((0u8, a - amin, vv));
+                }
+                Some(i) => {
+                    let ring = vi as usize % n;
+                    let s = if ring == i { s_at[i] } else { s_at[i + 1] };
+                    let t = v[ai];
+                    if axis == 'y' {
+                        corners.push((1u8, s, tmax - t));
+                    } else {
+                        corners.push((1u8, t - tmin, s));
+                    }
+                }
+            }
+        }
+    }
+    let idx: Vec<u32> = (0..flat_pos.len() as u32).collect();
+    Ok((
+        flat_pos,
+        nrm,
+        idx,
+        MeshPaintUv {
+            paints: [cap, strip],
+            res: spec.res as f64,
+            corners,
+        },
+    ))
 }
 
 fn default_smooth_for_shape(shape: &str) -> bool {

@@ -97,6 +97,9 @@ pub struct Cube {
     pub inflate: f64,
     pub faces: [Option<Face>; 6],
     pub palette_key: Option<String>,
+    /// The part color's PBR settings when they differ from a plain matte color
+    /// (metallic, roughness or emissive set in the palette). `None` = matte atlas material.
+    pub pbr: Option<MaterialSpec>,
 }
 
 impl Cube {
@@ -129,6 +132,16 @@ pub struct MaterialSpec {
     pub roughness: f32,
     pub emissive: [u8; 3],
     pub emissive_strength: f32,
+}
+
+impl MaterialSpec {
+    /// True when the palette entry asks for more than a plain matte color:
+    /// metallic above 0, a roughness other than the default 0.85, or a glow.
+    pub fn has_pbr(&self) -> bool {
+        self.metallic > 0.0
+            || (self.roughness - 0.85).abs() > 1e-4
+            || (self.emissive_strength > 0.0 && self.emissive != [0, 0, 0])
+    }
 }
 
 /// Procedural low-poly triangle mesh part (local meters relative to `origin`).
@@ -241,6 +254,10 @@ pub struct Model {
     pub expect_visible: ExpectVisible,
     /// Input-time notes surfaced by `lint` as warnings.
     pub input_notes: Vec<InputNote>,
+    /// Who made the model (`author` key); written to the GLB `asset.copyright`.
+    pub author: Option<String>,
+    /// License of the model (`license` key, e.g. "CC0-1.0"); written to the GLB `asset.copyright`.
+    pub license: Option<String>,
 }
 
 impl Model {
