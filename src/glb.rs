@@ -717,7 +717,10 @@ pub fn export_glb(model: &Model) -> Result<Vec<u8>, String> {
             let has_catmull = kfs.iter().any(|k| k.interp == AnimInterp::CatmullRom);
             let all_step = kfs.iter().all(|k| k.interp == AnimInterp::Step);
 
-            let times = build_sample_times(kfs, anim.length, anim.snapping, has_catmull);
+            let mut times = build_sample_times(kfs, anim.length, anim.snapping, has_catmull);
+            if track.channel == AnimChannel::Rotation && !all_step {
+                times = refine_rotation_times(kfs, anim.loop_mode, anim.length, &times);
+            }
             let input_f32: Vec<f32> = times.iter().map(|&t| t as f32).collect();
             let input_acc = bin.push_f32_scalar(&input_f32, true);
 
@@ -920,6 +923,37 @@ fn build_sample_times(
     strictly_increasing_times(ts)
 }
 
+/// Largest Euler step (degrees, any axis) between two exported rotation samples.
+const MAX_ROT_STEP_DEG: f64 = 90.0;
+
+/// glTF players interpolate rotations as quaternions along the shortest way, so a key step of
+/// 180 degrees or more (e.g. 0 -> 360 for one full turn) would turn the wrong way or not at all.
+/// Adds samples so that no step between exported samples is larger than `MAX_ROT_STEP_DEG`.
+fn refine_rotation_times(
+    kfs: &[crate::model::Keyframe],
+    loop_mode: crate::model::AnimLoop,
+    length: f64,
+    times: &[f64],
+) -> Vec<f64> {
+    let mut out: Vec<f64> = Vec::with_capacity(times.len());
+    for (i, &t1) in times.iter().enumerate() {
+        if i > 0 {
+            let t0 = times[i - 1];
+            let a = eval_track_value(kfs, loop_mode, length, t0);
+            let b = eval_track_value(kfs, loop_mode, length, t1);
+            let d = (0..3).map(|k| (b[k] - a[k]).abs()).fold(0.0, f64::max);
+            if d > MAX_ROT_STEP_DEG {
+                let n = (d / MAX_ROT_STEP_DEG).ceil() as usize;
+                for j in 1..n {
+                    out.push(t0 + (t1 - t0) * (j as f64) / (n as f64));
+                }
+            }
+        }
+        out.push(t1);
+    }
+    out
+}
+
 fn strictly_increasing_times(mut ts: Vec<f64>) -> Vec<f64> {
     ts.sort_by(|a, b| a.total_cmp(b));
     let mut out: Vec<f64> = Vec::with_capacity(ts.len());
@@ -1067,5 +1101,49 @@ mod tests {
         assert_eq!(gltf["asset"]["copyright"], "haruka_apps, CC0-1.0");
         assert_eq!(gltf["asset"]["extras"]["license"], "CC0-1.0");
         assert!(node_material(&gltf, "lid")["pbrMetallicRoughness"]["baseColorTexture"].is_object());
+    }
+
+    #[test]
+    fn test_full_turn_rotation_is_split() {
+        // 0 -> 360 in one key step must still turn in glTF (quaternion players take the short way)
+        let src = r##"{
+            "name": "spinner",
+            "groups": [{ "name": "root", "pivot": [0,0,0] }],
+            "parts": [{ "name": "box", "group": "root", "from": [-2,0,-1], "size": [4,4,2], "color": "#8a5a32" }],
+            "animations": [
+              { "name": "spin", "length": 2.0, "loop": "loop", "tracks": { "root": { "rot": [[0,[0,0,0]],[2,[0,360,0]]] } } },
+              { "name": "swing", "length": 1.0, "tracks": { "root": { "rot": [[0,[0,0,0]],[1,[30,0,0]]] } } },
+              { "name": "snap", "length": 1.0, "interp": "step", "tracks": { "root": { "rot": [[0,[0,0,0]],[1,[0,270,0]]] } } }
+            ]
+        }"##;
+        let glb = export_glb(&parse_ai_json(src, false).unwrap()).unwrap();
+        let gltf = glb_json(&glb);
+        let json_len = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+        let bin = &glb[20 + json_len + 8..];
+        let read = |acc_idx: u64| -> Vec<f32> {
+            let acc = &gltf["accessors"][acc_idx as usize];
+            let bv = &gltf["bufferViews"][acc["bufferView"].as_u64().unwrap() as usize];
+            let n = acc["count"].as_u64().unwrap() as usize
+                * match acc["type"].as_str().unwrap() { "VEC4" => 4, "VEC3" => 3, _ => 1 };
+            let off = bv["byteOffset"].as_u64().unwrap_or(0) as usize + acc["byteOffset"].as_u64().unwrap_or(0) as usize;
+            (0..n).map(|i| f32::from_le_bytes(bin[off + i * 4..off + i * 4 + 4].try_into().unwrap())).collect()
+        };
+        let sampler = |name: &str| {
+            let a = gltf["animations"].as_array().unwrap().iter().find(|a| a["name"] == name).unwrap();
+            let s = &a["samplers"][0];
+            (read(s["input"].as_u64().unwrap()), read(s["output"].as_u64().unwrap()), s["interpolation"].clone())
+        };
+        let (times, q, _) = sampler("spin");
+        assert_eq!(times.len(), 5, "0..360 split into 4 steps of 90 degrees");
+        for w in q.chunks(4).collect::<Vec<_>>().windows(2) {
+            let dot: f32 = (0..4).map(|k| w[0][k] * w[1][k]).sum();
+            assert!(dot > 0.70, "each exported step turns at most 90 degrees, dot {dot}");
+        }
+        let last = &q[q.len() - 4..];
+        assert!(last[3].abs() > 0.999, "a full turn ends where it started");
+        assert_eq!(sampler("swing").0.len(), 2, "small steps keep their keys");
+        let (snap_t, _, interp) = sampler("snap");
+        assert_eq!(interp, "STEP");
+        assert_eq!(snap_t.len(), 2, "step keys are not split");
     }
 }
