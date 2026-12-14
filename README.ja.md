@@ -7,9 +7,11 @@ UI・Electron・GPU を使わず、単体 CLI で完結する **AI エージェ�
 * **入力**：AI 向けの簡潔な宣言 JSON（Box-UV キューブ＋`strand` を含む 8 種のローポリ手続き形状、相対配置 `anchor`、左右対称 `mirror_x`、ボーンアニメ、`expect_visible` チェック）、`.bbmodel`、およびリファレンス画像／動画（`png`/`jpg`/`jpeg`/`mp4`・`match` / `project` サブコマンド）
 * **自動処理**：Box UV シェルフパッキング（2 の冪サイズ・1px 余白・UV 重複ゼロ）＋ PBR マテリアル統合（`metallic` / `roughness` / `emissive`）＋ 接触グラフ検査 ＋ **Zero-Vision 視覚診断**（6 視点 ID バッファによる隠蔽・埋没・色同化・正面必須チェック）＋ **マルチビュー UV 投影ベイク**（UV チャート自動展開＋2D シルエット位置合わせ＋Z バッファ重み付き合成）
 * **出力**：汎用 `.glb`（glTF 2.0・単色 PBR および線形補間 UV テクスチャ対応）・`.bbmodel` 5.0（`cube` / `mesh`＋面別 UV ラウンドトリップ対応）・Zero-GPU 多視点／アニメコマ送り PNG・シルエット＆色差比較シート・展開済み UV アトラス画像・汎用 2D スプライトシート＋Aseprite/AutoSprite 互換 JSON＋アニメーション GIF（`sprite`）・空間＆視覚検査 JSON
-* **完全オフライン・独立実装**：外部通信や他プロジェクトのコードは一切含みません
+* **オフライン・独立実装**：ネットにつながずに動きます。ほかのモデリングソフトのコードは使っていません
 
 > **互換表記について**：本ツールが出力・読み込みする `.bbmodel` / `.glb` はフォーマット互換の非公式独立実装であり、`hakobench` は Blockbench プロジェクトとは無関係です。
+>
+> **非公式・無保証**：`hakobench` は Pyxel の公式の道具ではありません（`--preset pyxel` は Pyxel 向けに合わせる設定です）。無保証です。自己責任でお使いください。
 
 ![examples/ の見本 8 体を hakobench render --lit で描いたもの](docs/examples.png)
 

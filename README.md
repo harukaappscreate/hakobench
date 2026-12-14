@@ -7,9 +7,11 @@ A single-binary, **agent-first headless 3D (box + low-poly) modeler, rigid anima
 * **Input**: Compact declarative JSON (`Box-UV` cubes + 8 procedural low-poly shapes including `strand`, relative `anchor` placement, `mirror_x` symmetry, bone animations, and `expect_visible` checks), `.bbmodel`, or reference images/videos (`png`/`jpg`/`jpeg`/`mp4`) via `match` and `project`
 * **Automatic pipeline**: Shelf-packed Box UV atlases (power-of-two size, 1px padding, zero overlap) + PBR material merging (`metallic` / `roughness` / `emissive`) + contact-graph connectivity check + **Zero-Vision Visual Diagnostics** (6-view ID-buffer occlusion, burial, adjacent contrast, and front-visibility checks) + **Multi-View UV Projection Baking** (auto-unwrapped UV charts + 2D silhouette registration + Z-buffered blending)
 * **Output**: Standard engine-agnostic `.glb` (glTF 2.0, textured & untextured PBR), `.bbmodel` 5.0 (mixed `cube` / `mesh` + per-face UV roundtrip support), Zero-GPU multi-view / animation-strip PNGs, silhouette/color diff sheets, projected UV atlases, engine-agnostic 2D sprite sheets + Aseprite/AutoSprite JSON atlases + animated GIF previews (`sprite`), and spatial + visual diagnostic JSON
-* **Offline & clean-room**: Zero network calls and zero code copied from any third-party modeling software
+* **Offline & independent**: Runs without a network connection; no code is copied from other modeling software
 
 > **Format compatibility note**: `.bbmodel` and `.glb` import/export are independent format-compatible implementations; `hakobench` is not affiliated with the Blockbench project.
+>
+> **Not official, no warranty**: `hakobench` is not an official Pyxel tool (the `--preset pyxel` option only targets Pyxel). It comes with no warranty; use it at your own risk.
 
 ![The 8 sample models in examples/, drawn by hakobench render --lit](docs/examples.png)
 
